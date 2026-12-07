@@ -1,6 +1,6 @@
 diff -ruN a/runtime/hle_d3d9.c b/runtime/hle_d3d9.c
---- a/runtime/hle_d3d9.c	2026-12-07 16:35:24.500706577 +0200
-+++ b/runtime/hle_d3d9.c	2026-12-07 16:35:19.022444206 +0200
+--- a/runtime/hle_d3d9.c	2026-12-07 17:39:06.991680935 +0200
++++ b/runtime/hle_d3d9.c	2026-12-07 17:39:06.968043358 +0200
 @@ -22,6 +22,8 @@
  #include <x86intrin.h> /* (__rdtsc) */
  #endif
@@ -21,8 +21,8 @@ diff -ruN a/runtime/hle_d3d9.c b/runtime/hle_d3d9.c
  	sh_frame(dev.frames);
  	vsc_frame();
 diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
---- a/runtime/hle_dinput.c	2026-12-07 16:36:13.322858174 +0200
-+++ b/runtime/hle_dinput.c	2026-12-07 16:35:19.024397477 +0200
+--- a/runtime/hle_dinput.c	2026-12-07 17:39:06.993177526 +0200
++++ b/runtime/hle_dinput.c	2026-12-07 17:49:39.514085790 +0200
 @@ -13,6 +13,7 @@
  #include <string.h>
  #include <time.h>
@@ -43,7 +43,7 @@ diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
  	int y = u - dn, x = r - l;
  	static const u32 ang[3][3] = {{22500, 18000, 13500}, {27000, 0xffffffffu, 9000}, {31500, 0, 4500}}; /* [y+1][x+1] */
  	return ang[y + 1][x + 1];
-@@ -841,12 +844,56 @@
+@@ -841,12 +844,59 @@
  		st = 2;
  	}
  }
@@ -68,27 +68,30 @@ diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
 +}
 +/* the pad while the options page is up: its own up / down / left / right / confirm / back, once a press (the page is
 + * opened over the game's Settings screen: that screen must not also move) */
-+static int pad_menu_primed;
-+static void pad_menu_nav(PadDev *d, void *gc, u32 taps) {
-+	static int vdir, hdir, a_was, b_was;
++typedef struct { int primed, vdir, hdir, a_was, b_was, lb_was, rb_was; } PadNav;
++static PadNav pad_nav[NPAD];
++static void pad_menu_nav(PadDev *d, void *gc, u32 taps, PadNav *n) {
 +	int y = pad_axis_value(d, gc, 1), x = pad_axis_value(d, gc, 0);
 +	int up = pm_button(gc, 10), dn = pm_button(gc, 11), l = pm_button(gc, 12), r = pm_button(gc, 13);
 +	int a = pm_button(gc, 0) || (taps >> 0 & 1), b = pm_button(gc, 1) || (taps >> 1 & 1);
++	int lb = pm_button(gc, 4) || (taps >> 4 & 1), rb = pm_button(gc, 5) || (taps >> 5 & 1);
 +	int lo_y = d->lo[1] + (d->hi[1] - d->lo[1]) / 4, hi_y = d->lo[1] + 3 * (d->hi[1] - d->lo[1]) / 4;
 +	int lo_x = d->lo[0] + (d->hi[0] - d->lo[0]) / 4, hi_x = d->lo[0] + 3 * (d->hi[0] - d->lo[0]) / 4;
 +	int nd = up || y < lo_y ? -1 : dn || y > hi_y ? 1 : 0;
 +	int nx = l || x < lo_x ? -1 : r || x > hi_x ? 1 : 0;
-+	if (!pad_menu_primed) { /* (just opened: what is held now is not a press -- the A that opened the game's screen) */
-+		pad_menu_primed = 1;
-+		vdir = nd; hdir = nx; a_was = a; b_was = b;
++	if (!n->primed) { /* (just opened: what is held now is not a press -- the A that opened the game's screen) */
++		n->primed = 1;
++		n->vdir = nd; n->hdir = nx; n->a_was = a; n->b_was = b; n->lb_was = lb; n->rb_was = rb;
 +		return;
 +	}
-+	if (nd && nd != vdir) xrc_menu_nav(nd < 0 ? XRC_MN_UP : XRC_MN_DOWN);
-+	if (nx && nx != hdir) xrc_menu_nav(nx < 0 ? XRC_MN_LEFT : XRC_MN_RIGHT);
-+	vdir = nd; hdir = nx;
-+	if (a && !a_was) xrc_menu_nav(XRC_MN_OK);
-+	if (b && !b_was) xrc_menu_nav(XRC_MN_BACK);
-+	a_was = a; b_was = b;
++	if (nd && nd != n->vdir) xrc_menu_nav(nd < 0 ? XRC_MN_UP : XRC_MN_DOWN);
++	if (nx && nx != n->hdir) xrc_menu_nav(nx < 0 ? XRC_MN_LEFT : XRC_MN_RIGHT);
++	n->vdir = nd; n->hdir = nx;
++	if (a && !n->a_was) xrc_menu_nav(XRC_MN_OK);
++	if (b && !n->b_was) xrc_menu_nav(XRC_MN_BACK);
++	if (lb && !n->lb_was) xrc_menu_nav(XRC_MN_SECT_PREV);
++	if (rb && !n->rb_was) xrc_menu_nav(XRC_MN_SECT_NEXT);
++	n->a_was = a; n->b_was = b; n->lb_was = lb; n->rb_was = rb;
 +}
  /* GetDeviceState for a controller: DIERR_INPUTLOST once it is unplugged */
  static u32 pad_state(u32 self, u32 n, u32 p) {
@@ -100,7 +103,7 @@ diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
  	{ /* (XRC_PAD_LOG: the game's own data format, once -- which object is which) */
  		const char *e = xrc_tool_env("XRC_PAD_LOG");
  		static int said;
-@@ -861,6 +908,25 @@
+@@ -861,6 +911,25 @@
  		P_GameControllerUpdate();
  	}
  	xrc_pad_taps = 0;
@@ -109,7 +112,7 @@ diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
 +		if (xrc_menu_is_open()) { /* (the options page: its navigation, and a neutral pad for the game) */
 +			was_open = 1;
 +#ifndef __ANDROID__ /* (Android: xrc_android.c already maps the pad to the page) */
-+			pad_menu_nav(d, gc, taps);
++			pad_menu_nav(d, gc, taps, &pad_nav[slot >= 0 && slot < NPAD ? slot : 0]);
 +#endif
 +			return pad_neutral(d, p, n);
 +		}
@@ -117,18 +120,18 @@ diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
 +		if (lockout) {
 +			int k, busy = taps != 0;
 +			for (k = 0; k < NBUTTONS && !busy; k++) busy = pm_button(gc, k);
-+			if (!busy) { int y = pad_axis_value(d, gc, 1); busy = y < d->lo[1] + (d->hi[1] - d->lo[1]) / 4 || y > d->lo[1] + 3 * (d->hi[1] - d->lo[1]) / 4; }
++			if (!busy) { int y = pad_axis_value(d, gc, 1), x = pad_axis_value(d, gc, 0); busy = y < d->lo[1] + (d->hi[1] - d->lo[1]) / 4 || y > d->lo[1] + 3 * (d->hi[1] - d->lo[1]) / 4 || x < d->lo[0] + (d->hi[0] - d->lo[0]) / 4 || x > d->lo[0] + 3 * (d->hi[0] - d->lo[0]) / 4; }
 +			if (!busy) lockout = 0;
 +			else return pad_neutral(d, p, n);
 +		}
 +	}
-+	pad_menu_primed = 0;
++	memset(pad_nav, 0, sizeof pad_nav);
  	pad_flap();
  	if (!gc || !P_GameControllerGetAttached(gc)) {
  		/* (the controller gone -- a flaky one drops out and comes back: the game keeps reading this device and need not
 diff -ruN a/runtime/hle_user32.c b/runtime/hle_user32.c
---- a/runtime/hle_user32.c	2026-12-07 16:36:13.329950462 +0200
-+++ b/runtime/hle_user32.c	2026-12-07 16:35:19.025428936 +0200
+--- a/runtime/hle_user32.c	2026-12-07 17:39:06.993831599 +0200
++++ b/runtime/hle_user32.c	2026-12-07 17:39:06.971543018 +0200
 @@ -11,6 +11,7 @@
  #include <stdlib.h>
  #include <string.h>
@@ -168,8 +171,8 @@ diff -ruN a/runtime/hle_user32.c b/runtime/hle_user32.c
  	if ((h = mouse_wnd(&x, &y))) post(h, msg[b] + (down ? 0u : 1u), mk_keys() | (b >= 4 ? (u32)(b - 3) << 16 : 0u), xy(x, y));
  	if (xrc_tool_env("XRC_TRACE_INPUT")) fprintf(stderr, "xrc: input: mouse button %d %s -> message %#x to window %08x at %d,%d\n", b, down ? "down" : "up", msg[b] + (down ? 0u : 1u), h, x, y);
 diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
---- a/runtime/vk_d3d9.c	2026-12-07 16:36:13.324254118 +0200
-+++ b/runtime/vk_d3d9.c	2026-12-07 16:35:19.027429038 +0200
+--- a/runtime/vk_d3d9.c	2026-12-07 17:39:06.994044696 +0200
++++ b/runtime/vk_d3d9.c	2026-12-07 17:46:37.099676653 +0200
 @@ -49,6 +49,7 @@
  #include <stdio.h>
  #include "xrc_env.h" /* (the environment: xrc_getenv / xrc_setenv) */
@@ -186,22 +189,23 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  static void pump_events(void) {
  	XrcAEvent e;
  	int ww = 0, wh = 0, gw = (int)dev.pp[0], gh = (int)dev.pp[1], vx0 = 0, vy0 = 0;
-@@ -450,10 +452,13 @@
+@@ -450,10 +452,14 @@
  		switch (e.type) {
  		case XRC_AE_KEY: if (!boost_key(e.a, e.b, 0)) xrc_input_key(e.a, e.b); break;
  		case XRC_AE_MOTION:
-+			if (xrc_menu_is_open()) { xrc_menu_mouse(0, (float)e.a, (float)e.b, ww, wh); break; }
++			menu_mx = e.a; menu_my = e.b;
++			if (xrc_menu_is_open()) { xrc_menu_mouse(0, (float)(menu_mx - vx0), (float)(menu_my - vy0), ww, wh); break; }
  			xrc_input_mouse(e.c, e.d, 0);
  			xrc_user32_mouse_move(e.c * gw / ww, e.d * gh / wh, (e.a - vx0) * gw / ww, (e.b - vy0) * gh / wh);
  			break;
 -		case XRC_AE_BUTTON: xrc_input_button(e.a, e.b); xrc_user32_mouse_button(e.a, e.b); break;
 +		case XRC_AE_BUTTON:
-+			if (xrc_menu_is_open()) { if (e.b) xrc_menu_mouse(e.a == 3 ? 2 : 1, (float)e.a, (float)e.b, ww, wh); break; }
++			if (xrc_menu_is_open()) { if (e.b) xrc_menu_mouse(e.a == 3 ? 2 : 1, (float)(menu_mx - vx0), (float)(menu_my - vy0), ww, wh); break; }
 +			xrc_input_button(e.a, e.b); xrc_user32_mouse_button(e.a, e.b); break;
  		case XRC_AE_WHEEL: xrc_input_mouse(0, 0, e.a * 120); xrc_user32_mouse_wheel(e.a * 120); break;
  		case XRC_AE_FOCUS: if (!e.a) { xrc_input_release_all(); xrc_user32_mouse_release_all(); } break;
  		}
-@@ -516,6 +521,7 @@
+@@ -516,6 +522,7 @@
  static int plat_refresh_hz(void) { return 0; } /* (not known: the frame limiter keeps its clock) */
  static void *plat_device_window(void) { return window; }
  static void plat_resize(int w, int h) { xrc_mac_set_size(w, h); }
@@ -209,7 +213,7 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  static void pump_events(void) {
  	XrcMacEvent e;
  	static int rel = -1, focused = 1;
-@@ -648,6 +654,7 @@
+@@ -648,6 +655,7 @@
  	return 1;
  }
  /* the window's events: closing it ends the game; keyboard and mouse go to the DirectInput HLE (SDL2 event layouts) */
@@ -217,21 +221,21 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  static void pump_events(void) {
  	union { unsigned type; unsigned char b[64]; int i[16]; } ev;
  	static int rel = -1, focused = 1;
-@@ -704,10 +711,13 @@
+@@ -704,10 +712,13 @@
  			xrc_input_key(ev.i[4], ev.type == 0x300);
  			break;
  		case 0x400: /* SDL_MOUSEMOTION: x y at 20, xrel yrel at 28 (window points: scaled to the game's pixels) */
 +			menu_mx = ev.i[5]; menu_my = ev.i[6];
-+			if (xrc_menu_is_open()) { xrc_menu_mouse(0, (float)menu_mx, (float)menu_my, ww, wh); break; }
++			if (xrc_menu_is_open()) { xrc_menu_mouse(0, (float)(menu_mx - vx0), (float)(menu_my - vy0), ww, wh); break; }
  			xrc_input_mouse(ev.i[7], ev.i[8], 0);
  			xrc_user32_mouse_move(ev.i[7] * gw / ww, ev.i[8] * gh / wh, rel == 1 ? -1 : (ev.i[5] - vx0) * gw / ww, rel == 1 ? -1 : (ev.i[6] - vy0) * gh / wh);
  			break;
  		case 0x401: case 0x402: /* SDL_MOUSEBUTTONDOWN / UP: the button at 16 */
-+			if (xrc_menu_is_open()) { if (ev.type == 0x401) xrc_menu_mouse(ev.b[16] == 3 ? 2 : 1, (float)menu_mx, (float)menu_my, ww, wh); break; }
++			if (xrc_menu_is_open()) { if (ev.type == 0x401) xrc_menu_mouse(ev.b[16] == 3 ? 2 : 1, (float)(menu_mx - vx0), (float)(menu_my - vy0), ww, wh); break; }
  			xrc_input_button(ev.b[16], ev.type == 0x401);
  			xrc_user32_mouse_button(ev.b[16], ev.type == 0x401);
  			break;
-@@ -5422,6 +5432,14 @@
+@@ -5422,6 +5433,14 @@
  #endif
  static void begin_frame(void) {
  #ifndef XRC_NO_TOOLS
@@ -246,7 +250,7 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  	menu_script();
  #endif
  	vk_env_poll();
-@@ -6438,13 +6456,15 @@
+@@ -6438,13 +6457,15 @@
  /* the in-game menu (xrc_menu.c) in the middle of the picture, over everything: its debug font, 9 x 9 cells -- a line a
   * row; the box as wide as XRC_MENU_W - 4 letters always (the values change: it does not move); on Android bigger, for
   * fingers (a 150th of the height a pixel), the rows that fit scrolled */
@@ -263,7 +267,7 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  #ifdef __ANDROID__
  	scale = H / 150;
  #else
-@@ -6478,9 +6498,82 @@
+@@ -6478,9 +6499,84 @@
  	xrc_menu_geom(x0, y0, bw, 9 * scale, y0 + 2 * scale, W, H);
  }
  
@@ -314,6 +318,8 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
 +		void *p;
 +		VkDeviceSize off;
 +		VkBufferImageCopy bc;
++		unsigned ver = xrc_menu_version();
++		if ((VkDeviceSize)menu_w * menu_h * 4 > RING) { if (menu_theme) xrc_log("xrc: menu: this back buffer is larger than the upload ring (the plain box)\n"); menu_theme = 0; return 0; }
 +		if (!xrc_menu_page(&pg)) return 0;
 +		xrc_theme_paint(menu_px, (int)menu_w, (int)menu_h, &pg);
 +		end_render();
@@ -325,7 +331,7 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
 +		bc.imageExtent.width = menu_w; bc.imageExtent.height = menu_h; bc.imageExtent.depth = 1;
 +		bq_add(menu_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL); IMG_W_XFER(menu_img); bq_go();
 +		vkCmdCopyBufferToImage(cb, F->ring, menu_img->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bc);
-+		menu_painted = xrc_menu_version();
++		menu_painted = ver;
 +	}
 +	memset(&b, 0, sizeof b);
 +	b.srcSubresource.aspectMask = b.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -348,7 +354,7 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  	/* the picture stretched by one pixel more to the right and down (within the window): some systems showed a 1-pixel
  	 * line of blue or white along the window's right edge -- a column of the swapchain image the picture did not
  	 * cover. XRC_PRESENT_BLEED=0: exactly the rectangle, as before */
-@@ -6802,6 +6895,7 @@
+@@ -6802,6 +6898,7 @@
  	}
  	hud_rt = hud_next; hud_next = 0; /* (FXAA: what next frame's HUD is drawn into -- see fxaa_copy) */
  	clears_flush(bb);
@@ -357,9 +363,17 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  	touch_overlay(bb);
  #endif
 diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
---- a/runtime/xrc_menu.c	2026-12-07 16:35:24.504364336 +0200
-+++ b/runtime/xrc_menu.c	2026-12-07 16:35:19.029466643 +0200
-@@ -109,6 +109,7 @@
+--- a/runtime/xrc_menu.c	2026-12-07 17:39:06.997402135 +0200
++++ b/runtime/xrc_menu.c	2026-12-07 17:49:39.512561446 +0200
+@@ -5,6 +5,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <pthread.h>
++#include <time.h>
+ #ifdef _WIN32
+ #include <windows.h>
+ #endif
+@@ -109,6 +110,7 @@
  
  static pthread_mutex_t mlock = PTHREAD_MUTEX_INITIALIZER;
  static volatile int m_open;
@@ -367,7 +381,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  static int m_sel = -1, m_first, m_rows = 1, m_src; /* (m_src: what was used last -- 0 keys, 1 a controller, 2 touch) */
  static unsigned m_ver;
  static char *m_start[NITEMS]; /* (MF_NEXT: the value the game started with -- '*' while it differs) */
-@@ -289,6 +290,12 @@
+@@ -289,6 +291,12 @@
  	free(out);
  }
  
@@ -380,7 +394,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  /* ---------------------------------------------------------------------------------------- changes */
  static void change(int i, int d) { /* (d: -1 / +1; mlock held) */
  	MItem *it = &items[i];
-@@ -322,7 +329,7 @@
+@@ -322,7 +330,7 @@
  		__atomic_fetch_or(&xrc_boost_press, 1u << it->nv, __ATOMIC_SEQ_CST);
  		return;
  	} else if (it->kind == MI_CLOSE) {
@@ -389,7 +403,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  		return;
  	} else if (it->kind == MI_QUIT) {
  		m_quit = d < 0 ? 0 : m_quit ? 2 : 1; /* (left: not asked) */
-@@ -340,6 +347,23 @@
+@@ -340,6 +348,23 @@
  		if (selectable(i)) { m_sel = i; return; }
  	}
  }
@@ -413,7 +427,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  static void fix_sel(void) {
  	if (!selectable(m_sel)) { m_sel = -1; move(1); }
  }
-@@ -350,10 +374,12 @@
+@@ -350,10 +375,12 @@
  	xrc_exit_now(0);
  }
  int xrc_menu_is_open(void) { return __atomic_load_n(&m_open, __ATOMIC_ACQUIRE); }
@@ -426,16 +440,18 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  	m_quit = 0;
  	__atomic_store_n(&m_open, on ? 1 : 0, __ATOMIC_RELEASE);
  	m_touch.down = 0;
-@@ -370,7 +396,7 @@
+@@ -370,7 +397,9 @@
  		case XRC_MN_DOWN: move(1); break;
  		case XRC_MN_LEFT: change(m_sel, -1); break;
  		case XRC_MN_RIGHT: case XRC_MN_OK: change(m_sel, 1); break;
 -		case XRC_MN_BACK: m_open = 0; m_quit = 0; break;
 +		case XRC_MN_BACK: menu_close_locked(); break;
++		case XRC_MN_SECT_PREV: section_jump(-1); break;
++		case XRC_MN_SECT_NEXT: section_jump(1); break;
  		}
  	}
  	m_ver++;
-@@ -400,14 +426,14 @@
+@@ -400,14 +429,14 @@
  	} else switch (sc) {
  	case 82: move(-1); break;
  	case 81: move(1); break;
@@ -453,7 +469,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  	}
  	m_ver++;
  	pthread_mutex_unlock(&mlock);
-@@ -479,8 +505,219 @@
+@@ -479,8 +508,233 @@
  	pthread_mutex_unlock(&mlock);
  	return n;
  }
@@ -462,14 +478,28 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 + * node while that screen is up (0 at the title and in the Load screen; measured from memory dumps of all three). While
 + * it is up the page opens; closing the page leaves the game's screen behind, and only once that screen is closed (its
 + * node gone) does the next one open the page again. Called from the renderer's present, once a frame. */
++#define SETTINGS_GONE_MS 1000
++/* ms on the monotonic clock */
++static long long now_ms(void) {
++	struct timespec ts;
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++}
++/* the game's own Settings screen swaps its node for a frame or two when a button changes what it shows (Square and
++ * Triangle among them): "gone" is the node missing for SETTINGS_GONE_MS in a row, so those swaps neither re-arm the
++ * page, which was just closed, nor close it */
 +void xrc_menu_watch_settings(void) {
-+	static int seen;
++	static int seen, gone_set;
++	static long long gone_at;
 +	u32 gm = M32(0x514de0cu);
-+	int up = gm >= 0x10000u && gm < 0xfff00000u && M32(gm + 0x9d0u) != 0;
-+	__atomic_store_n(&m_settings_up, up, __ATOMIC_RELEASE);
++	int up = gm >= 0x10000u && gm < 0xfff00000u && M32(gm + 0x9d0u) != 0, gone;
++	if (up) gone_set = 0;
++	else if (!gone_set) { gone_set = 1; gone_at = now_ms(); }
++	gone = !up && now_ms() - gone_at >= SETTINGS_GONE_MS;
++	__atomic_store_n(&m_settings_up, up || (seen && !gone), __ATOMIC_RELEASE);
 +	if (!up) {
-+		if (seen) { seen = 0; __atomic_store_n(&m_suppress, 0, __ATOMIC_RELEASE); }
-+		if (__atomic_load_n(&m_auto, __ATOMIC_ACQUIRE) && xrc_menu_is_open()) xrc_menu_show(0); /* (the game's screen closed under it) */
++		if (gone && seen) { seen = 0; __atomic_store_n(&m_suppress, 0, __ATOMIC_RELEASE); }
++		if (gone && __atomic_load_n(&m_auto, __ATOMIC_ACQUIRE) && xrc_menu_is_open()) xrc_menu_show(0); /* (the game's screen closed under it) */
 +		return;
 +	}
 +	if (!seen) { seen = 1; __atomic_store_n(&m_suppress, 0, __ATOMIC_RELEASE); }
@@ -654,7 +684,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 +				const XrcMenuHit *h = &m_ms_hit[hit];
 +				int in_ctl = sx >= (float)h->cx0 && sx < (float)h->cx1;
 +				m_sel = item;
-+				if (phase == 1 && items[item].kind == MI_NUM && in_ctl && h->cx1 > h->cx0) set_num_at(item, (sx - (float)h->cx0) / (float)(h->cx1 - h->cx0));
++				if (phase == 1 && items[item].kind == MI_NUM && in_ctl && h->cx1 > h->cx0) set_num_at(item, h->m1 > h->m0 ? (sx - (float)h->m0) / (float)(h->m1 - h->m0) : (sx - (float)h->cx0) / (float)(h->cx1 - h->cx0));
 +				else change(item, phase == 2 || (in_ctl && items[item].kind == MI_CHOICE && sx < (float)(h->cx0 + h->cx1) * 0.5f) ? -1 : 1);
 +				m_ver++; /* (the value and the row: painted again) */
 +				quit = m_quit == 2;
@@ -675,9 +705,9 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  	pthread_mutex_unlock(&mlock);
  }
 diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
---- a/runtime/xrc_menu.h	2026-12-07 16:35:24.504644204 +0200
-+++ b/runtime/xrc_menu.h	2026-12-07 16:35:19.030856306 +0200
-@@ -13,9 +13,44 @@
+--- a/runtime/xrc_menu.h	2026-12-07 17:39:06.997836370 +0200
++++ b/runtime/xrc_menu.h	2026-12-07 17:49:39.513381791 +0200
+@@ -13,12 +13,47 @@
  enum { XRC_ML_TITLE, XRC_ML_HEAD, XRC_ML_ITEM, XRC_ML_SEL, XRC_ML_ON, XRC_ML_OFF, XRC_ML_HINT, XRC_ML_SEL_ON };
  typedef struct { char text[XRC_MENU_W]; unsigned char kind; } XrcMenuLine;
  
@@ -723,14 +753,18 @@ diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
 +void xrc_menu_show(int on);/* a key (SDL scancode): 1 -- the menu's (F1 opening it, anything while it is open but F5-F7, F11, F12) */
  int xrc_menu_key(int scancode, int down, int repeat);
  /* a controller's (Android: xrc_android.c) -- one step each */
- enum { XRC_MN_UP, XRC_MN_DOWN, XRC_MN_LEFT, XRC_MN_RIGHT, XRC_MN_OK, XRC_MN_BACK };
+-enum { XRC_MN_UP, XRC_MN_DOWN, XRC_MN_LEFT, XRC_MN_RIGHT, XRC_MN_OK, XRC_MN_BACK };
++enum { XRC_MN_UP, XRC_MN_DOWN, XRC_MN_LEFT, XRC_MN_RIGHT, XRC_MN_OK, XRC_MN_BACK, XRC_MN_SECT_PREV, XRC_MN_SECT_NEXT };
+ void xrc_menu_nav(int what);
+ /* the lines to draw (at most max: the rows scrolled to keep the chosen one in sight); 0 while closed */
+ int xrc_menu_lines(XrcMenuLine *out, int max);
 @@ -27,6 +62,16 @@
  void xrc_menu_geom(int x0, int y0, int w, int line_h, int top, int surf_w, int surf_h);
  /* a finger (Android): phase 0 down, 1 moved, 2 up; x, y in a cw x ch window -- 1: the menu's (it is open) */
  int xrc_menu_touch(int phase, float x, float y, int cw, int ch);
 +/* the mouse: where the theme drew each row (the surface's pixels: its box, its control's span -- a slider's track, a
 + * switch, a choice's pill -- and the item; sections are not in it) */
-+typedef struct { int x0, x1, y0, y1, cx0, cx1; short item; } XrcMenuHit;
++typedef struct { int x0, x1, y0, y1, cx0, cx1, m0, m1; short item; } XrcMenuHit;
 +void xrc_menu_mouse_geom(int surf_w, int surf_h, int n, const XrcMenuHit *hit);
 +/* a mouse event: phase 0 moved, 1 left button, 2 right -- x, y in a cw x ch window (a move picks the row; a left click
 + * on a slider's track sets it there, on a choice's left half steps it back, anywhere else forward; a right click steps
@@ -743,8 +777,8 @@ diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
  
 diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 --- a/runtime/xrc_theme.c	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.c	2026-12-07 16:35:19.032116596 +0200
-@@ -0,0 +1,788 @@
++++ b/runtime/xrc_theme.c	2026-12-07 17:49:39.511557428 +0200
+@@ -0,0 +1,950 @@
 +/* xrc_theme.c -- the in-game options page in the game's own look: FINAL FANTASY XIII-2's Settings screen.
 + *
 + * The rows, the values and the keys are xrc_menu.c's (the launcher's Game Options, live); this file is the drawing:
@@ -846,11 +880,12 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	h = dw(b, 12); w = dw(b, 16);
 +	pff = dw(b, 80); fourcc = dw(b, 84); bits = dw(b, 88);
 +	rm = dw(b, 92); gm = dw(b, 96); bm = dw(b, 100); am = dw(b, 104);
-+	if (!w || !h || w > 16384 || h > 16384 || y1 > (int)h) { free(b); return 0; }
++	if (!w || !h || w > 16384 || h > 16384 || (w & 3) || y1 > (int)h) { free(b); return 0; }
 +	by0 = (unsigned)(y0 < 0 ? 0 : y0) & ~3u;
 +	by1 = ((unsigned)y1 + 3u) & ~3u;
 +	if (by1 > h) by1 = h;
 +	bh = by1 - by0; bw = w;
++	if ((pff & 4) ? (size_t)sz < 128 + (size_t)(w / 4) * (h / 4) * 8 : (size_t)sz < 128 + (size_t)w * h * 4) { free(b); return 0; } /* (a truncated sheet) */
 +	if (!(f->px = (unsigned *)malloc((size_t)bw * bh * 4))) { free(b); return 0; }
 +	f->w = (int)bw; f->y0 = (int)by0; f->y1 = (int)by1;
 +	{
@@ -965,11 +1000,132 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	text(f, px, w, h, cx - text_w(f, s, str) * 0.5f, ybase, s, str, r, g, b, shadow);
 +}
 +/* ---- the icons: a rounded tile in its section's colour, a white glyph inside (a 2x2 sample a pixel: sharp at 4K) ---- */
++
++/* ---- the game's own pictures: the clockwork disc, the button glyphs, the pointing hand (decoded from the player's
++ * install like the font sheets, never shipped; each one optional -- without it the page is just a little plainer) ---- */
++typedef struct { unsigned *px; int w, h; } Tex;
++static Tex t_clock, t_btn, t_hand;
++static void dxt5_block(const unsigned char *s, unsigned char *out) {
++	unsigned a[8], k;
++	unsigned long long ab = 0;
++	unsigned short c0 = w16(s + 8), c1 = w16(s + 10);
++	unsigned v = dw(s, 12);
++	unsigned char r[4], g[4], b[4];
++	a[0] = s[0]; a[1] = s[1];
++	if (a[0] > a[1]) for (k = 1; k < 7; k++) a[k + 1] = ((7 - k) * a[0] + k * a[1]) / 7;
++	else { for (k = 1; k < 5; k++) a[k + 1] = ((5 - k) * a[0] + k * a[1]) / 5; a[6] = 0; a[7] = 255; }
++	for (k = 0; k < 6; k++) ab |= (unsigned long long)s[2 + k] << (8 * k);
++	rgb565(c0, &r[0], &g[0], &b[0]); rgb565(c1, &r[1], &g[1], &b[1]);
++	r[2] = (unsigned char)((2 * r[0] + r[1]) / 3); g[2] = (unsigned char)((2 * g[0] + g[1]) / 3); b[2] = (unsigned char)((2 * b[0] + b[1]) / 3);
++	r[3] = (unsigned char)((r[0] + 2 * r[1]) / 3); g[3] = (unsigned char)((g[0] + 2 * g[1]) / 3); b[3] = (unsigned char)((b[0] + 2 * b[1]) / 3);
++	for (k = 0; k < 16; k++) {
++		unsigned i = (v >> (2 * k)) & 3;
++		out[4 * k] = r[i]; out[4 * k + 1] = g[i]; out[4 * k + 2] = b[i]; out[4 * k + 3] = (unsigned char)a[(ab >> (3 * k)) & 7];
++	}
++}
++static void tex_free(Tex *t) { free(t->px); t->px = 0; t->w = t->h = 0; }
++/* a whole DDS (DXT1, DXT5 or 32-bit) as straight-alpha RGBA */
++static int tex_load(const char *path, Tex *t) {
++	FILE *fp;
++	long sz;
++	unsigned char *b;
++	unsigned w, h, pff, fourcc, bits, x, y, k;
++	t->px = 0; t->w = t->h = 0;
++	if (!(fp = fopen(path, "rb"))) return 0;
++	fseek(fp, 0, SEEK_END); sz = ftell(fp); fseek(fp, 0, SEEK_SET);
++	if (sz < 128 || !(b = (unsigned char *)malloc((size_t)sz))) { fclose(fp); return 0; }
++	if (fread(b, 1, (size_t)sz, fp) != (size_t)sz) { fclose(fp); free(b); return 0; }
++	fclose(fp);
++	h = dw(b, 12); w = dw(b, 16); pff = dw(b, 80); fourcc = dw(b, 84); bits = dw(b, 88);
++	if (dw(b, 0) != 0x20534444u || !w || !h || w > 4096 || h > 4096 || (w & 3) || (h & 3)) { free(b); return 0; }
++	if (!(t->px = (unsigned *)malloc((size_t)w * h * 4))) { free(b); return 0; }
++	if ((pff & 4) && (fourcc == 0x31545844u || fourcc == 0x35545844u)) {
++		size_t bs = fourcc == 0x31545844u ? 8 : 16;
++		if ((size_t)sz < 128 + (size_t)(w / 4) * (h / 4) * bs) { free(b); tex_free(t); return 0; }
++		for (y = 0; y < h; y += 4) for (x = 0; x < w; x += 4) {
++			unsigned char blk[64];
++			const unsigned char *s = b + 128 + ((size_t)(y / 4) * (w / 4) + x / 4) * bs;
++			if (bs == 8) dxt1_block(s, blk); else dxt5_block(s, blk);
++			for (k = 0; k < 16; k++) t->px[(size_t)(y + k / 4) * w + x + k % 4] = (unsigned)blk[4 * k] | (unsigned)blk[4 * k + 1] << 8 | (unsigned)blk[4 * k + 2] << 16 | (unsigned)blk[4 * k + 3] << 24;
++		}
++	} else if ((pff & 0x40) && bits == 32 && (size_t)sz >= 128 + (size_t)w * h * 4) {
++		unsigned rm = dw(b, 92), gm = dw(b, 96), bm = dw(b, 100), am = dw(b, 104);
++		for (k = 0; k < w * h; k++) {
++			unsigned char o[4];
++			mask_px(b + 128 + (size_t)k * 4, rm, gm, bm, am, o);
++			t->px[k] = (unsigned)o[0] | (unsigned)o[1] << 8 | (unsigned)o[2] << 16 | (unsigned)o[3] << 24;
++		}
++	} else { free(b); tex_free(t); return 0; }
++	free(b);
++	t->w = (int)w; t->h = (int)h;
++	return 1;
++}
++/* the pointing hand: the sheet's two halves (the fist at 0..122, the fingertip at 144..256) joined, 234 x 128 -- the
++ * game draws them as one hand */
++static int hand_from_sheet(Tex *sheet, Tex *hand) {
++	int x, y;
++	hand->px = 0;
++	if (!sheet->px || sheet->w != 256 || sheet->h != 256 || !(hand->px = (unsigned *)malloc(234 * 128 * 4))) return 0;
++	for (y = 0; y < 128; y++) for (x = 0; x < 234; x++) hand->px[y * 234 + x] = sheet->px[y * 256 + (x < 122 ? x : x + 22)];
++	hand->w = 234; hand->h = 128;
++	return 1;
++}
++/* a texel as premultiplied floats, the source rectangle's edge clamped (a sheet's neighbours never bleed in) */
++static void texel(const Tex *t, int sx, int sy, int sw, int sh, int x, int y, float *o) {
++	unsigned v;
++	float a;
++	if (x < sx) x = sx;
++	if (y < sy) y = sy;
++	if (x > sx + sw - 1) x = sx + sw - 1;
++	if (y > sy + sh - 1) y = sy + sh - 1;
++	v = t->px[(size_t)y * t->w + x];
++	a = (float)(v >> 24) / 255.0f;
++	o[0] = (float)(v & 255) * a; o[1] = (float)(v >> 8 & 255) * a; o[2] = (float)(v >> 16 & 255) * a; o[3] = a;
++}
++/* the rectangle (sx, sy, sw, sh) of a picture into the device rectangle dx, dy, dwid x dhei: smoothed when it is made
++ * smaller, interpolated when larger; tint: 0xffffffff keeps its colours, else the picture's brightness painted in that
++ * colour; alpha scales it */
++static void tex_blit(unsigned *px, int w, int h, const Tex *t, int sx, int sy, int sw, int sh, float dx, float dy, float dwid, float dhei, unsigned tint, float alpha) {
++	int x0 = (int)floorf(dx), x1 = (int)ceilf(dx + dwid), y0 = (int)floorf(dy), y1 = (int)ceilf(dy + dhei), ix, iy;
++	float fw = (float)sw / dwid, fh = (float)sh / dhei;
++	if (!t->px || dwid < 1 || dhei < 1 || sx < 0 || sy < 0 || sw < 1 || sh < 1 || sx + sw > t->w || sy + sh > t->h) return;
++	if (x0 < 0) x0 = 0;
++	if (y0 < 0) y0 = 0;
++	if (x1 > w) x1 = w;
++	if (y1 > h) y1 = h;
++	for (iy = y0; iy < y1; iy++) for (ix = x0; ix < x1; ix++) {
++		float u = ((float)ix + 0.5f - dx) * fw + (float)sx, v = ((float)iy + 0.5f - dy) * fh + (float)sy, acc[4] = {0, 0, 0, 0}, q[4], r, g, b, a;
++		int k;
++		if (u < (float)sx - 0.5f || v < (float)sy - 0.5f || u > (float)(sx + sw) + 0.5f || v > (float)(sy + sh) + 0.5f) continue;
++		if (fw <= 1.0f && fh <= 1.0f) {
++			int iu = (int)floorf(u - 0.5f), iv = (int)floorf(v - 0.5f);
++			float fu = u - 0.5f - (float)iu, fv = v - 0.5f - (float)iv;
++			for (k = 0; k < 4; k++) {
++				float wgt = (k & 1 ? fu : 1 - fu) * (k & 2 ? fv : 1 - fv);
++				int j;
++				texel(t, sx, sy, sw, sh, iu + (k & 1), iv + (k >> 1), q);
++				for (j = 0; j < 4; j++) acc[j] += q[j] * wgt;
++			}
++		} else {
++			int ua = (int)floorf(u - fw * 0.5f + 0.5f), ub = (int)floorf(u + fw * 0.5f + 0.5f), va = (int)floorf(v - fh * 0.5f + 0.5f), vb = (int)floorf(v + fh * 0.5f + 0.5f), xx, yy, n = 0, j;
++			if (ub <= ua) ub = ua + 1;
++			if (vb <= va) vb = va + 1;
++			for (yy = va; yy < vb; yy++) for (xx = ua; xx < ub; xx++) { texel(t, sx, sy, sw, sh, xx, yy, q); for (j = 0; j < 4; j++) acc[j] += q[j]; n++; }
++			for (j = 0; j < 4; j++) acc[j] /= (float)n;
++		}
++		a = acc[3];
++		if (a < 0.004f) continue;
++		r = acc[0] / a; g = acc[1] / a; b = acc[2] / a;
++		if (tint != 0xffffffffu) { float l = (r + g + b) / (3.0f * 255.0f); r = (float)(tint & 255) * l; g = (float)(tint >> 8 & 255) * l; b = (float)(tint >> 16 & 255) * l; }
++		blend(px, w, h, ix, iy, (unsigned)(r > 255 ? 255 : r), (unsigned)(g > 255 ? 255 : g), (unsigned)(b > 255 ? 255 : b), (unsigned)(a * alpha * 255.0f + 0.5f));
++	}
++}
 +static const unsigned char sec_rgb[7][3] = {
 +	{62, 139, 255}, {166, 107, 255}, {47, 191, 143}, {233, 162, 59}, {34, 184, 216}, {232, 84, 84}, {154, 160, 168}
 +};
 +static const unsigned char ic_sec[30] = {0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 6};
-+#define GLY 245
++static unsigned gly_c[3] = {245, 245, 245}; /* (the glyph ink: white on a tile, a section's colour without) */
++static int ic_tile = 1;
 +static void ipx(unsigned *px, int w, int h, int x, int y, unsigned r, unsigned g, unsigned b, unsigned a) {
 +	if (a) blend(px, w, h, x, y, r, g, b, a);
 +}
@@ -992,7 +1148,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	for (iy = Y0; iy < Y1; iy++) for (ix = X0; ix < X1; ix++) {
 +		int c = 0;
 +		for (sy = 0; sy < 2; sy++) for (sx = 0; sx < 2; sx++) { float px_ = ix + 0.25f + 0.5f * sx, py_ = iy + 0.25f + 0.5f * sy; if (px_ >= x0 && px_ <= x1 && py_ >= y0 && py_ <= y1) c++; }
-+		if (c) ipx(px, w, h, ix, iy, GLY, GLY, GLY, (unsigned)(c * 235 / 4));
++		if (c) ipx(px, w, h, ix, iy, gly_c[0], gly_c[1], gly_c[2], (unsigned)(c * 235 / 4));
 +	}
 +}
 +static void g_circle(unsigned *px, int w, int h, float cx, float cy, float sz, float x, float y, float r) {
@@ -1001,7 +1157,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	for (iy = Y0; iy < Y1; iy++) for (ix = X0; ix < X1; ix++) {
 +		int c = 0;
 +		for (sy = 0; sy < 2; sy++) for (sx = 0; sx < 2; sx++) { float dx = ix + 0.25f + 0.5f * sx - Cx, dy = iy + 0.25f + 0.5f * sy - Cy; if (dx * dx + dy * dy <= R * R) c++; }
-+		if (c) ipx(px, w, h, ix, iy, GLY, GLY, GLY, (unsigned)(c * 235 / 4));
++		if (c) ipx(px, w, h, ix, iy, gly_c[0], gly_c[1], gly_c[2], (unsigned)(c * 235 / 4));
 +	}
 +}
 +static void g_ring(unsigned *px, int w, int h, float cx, float cy, float sz, float x, float y, float r, float th) {
@@ -1010,7 +1166,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	for (iy = Y0; iy < Y1; iy++) for (ix = X0; ix < X1; ix++) {
 +		int c = 0;
 +		for (sy = 0; sy < 2; sy++) for (sx = 0; sx < 2; sx++) { float dx = ix + 0.25f + 0.5f * sx - Cx, dy = iy + 0.25f + 0.5f * sy - Cy; float d = sqrtf(dx * dx + dy * dy); if (d >= R - T && d <= R + T) c++; }
-+		if (c) ipx(px, w, h, ix, iy, GLY, GLY, GLY, (unsigned)(c * 235 / 4));
++		if (c) ipx(px, w, h, ix, iy, gly_c[0], gly_c[1], gly_c[2], (unsigned)(c * 235 / 4));
 +	}
 +}
 +static void g_line(unsigned *px, int w, int h, float cx, float cy, float sz, float x0, float y0, float x1, float y1, float th) {
@@ -1020,7 +1176,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	for (iy = by0; iy < by1; iy++) for (ix = bx0; ix < bx1; ix++) {
 +		int c = 0;
 +		for (sy = 0; sy < 2; sy++) for (sx = 0; sx < 2; sx++) if (segd(ix + 0.25f + 0.5f * sx, iy + 0.25f + 0.5f * sy, X0, Y0, X1, Y1) <= T) c++;
-+		if (c) ipx(px, w, h, ix, iy, GLY, GLY, GLY, (unsigned)(c * 235 / 4));
++		if (c) ipx(px, w, h, ix, iy, gly_c[0], gly_c[1], gly_c[2], (unsigned)(c * 235 / 4));
 +	}
 +}
 +static void g_poly(unsigned *px, int w, int h, float cx, float cy, float sz, const float *p, int n) {
@@ -1040,7 +1196,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +			(void)nx; (void)ny;
 +			c += in;
 +		}
-+		if (c) ipx(px, w, h, ix, iy, GLY, GLY, GLY, (unsigned)(c * 235 / 4));
++		if (c) ipx(px, w, h, ix, iy, gly_c[0], gly_c[1], gly_c[2], (unsigned)(c * 235 / 4));
 +	}
 +}
 +static void g_earc(unsigned *px, int w, int h, float cx, float cy, float sz, float rx, float ry, float a0, float a1, float th) {
@@ -1059,7 +1215,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	for (iy = Y0; iy < Y1; iy++) for (ix = X0; ix < X1; ix++) {
 +		int c = 0;
 +		for (sy = 0; sy < 2; sy++) for (sx = 0; sx < 2; sx++) { float sd = rr_sd(ix + 0.25f + 0.5f * sx, iy + 0.25f + 0.5f * sy, Cx, Cy, hw, hh, R); if (sd >= -T && sd <= T) c++; }
-+		if (c) ipx(px, w, h, ix, iy, GLY, GLY, GLY, (unsigned)(c * 235 / 4));
++		if (c) ipx(px, w, h, ix, iy, gly_c[0], gly_c[1], gly_c[2], (unsigned)(c * 235 / 4));
 +	}
 +}
 +static void g_half(unsigned *px, int w, int h, float cx, float cy, float sz, float r, int left) {
@@ -1068,7 +1224,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	for (iy = Y0; iy < Y1; iy++) for (ix = X0; ix < X1; ix++) {
 +		int c = 0;
 +		for (sy = 0; sy < 2; sy++) for (sx = 0; sx < 2; sx++) { float dx = ix + 0.25f + 0.5f * sx - Cx, dy = iy + 0.25f + 0.5f * sy - Cy; if (dx * dx + dy * dy <= R * R && (left ? dx <= 0 : dx >= 0)) c++; }
-+		if (c) ipx(px, w, h, ix, iy, GLY, GLY, GLY, (unsigned)(c * 235 / 4));
++		if (c) ipx(px, w, h, ix, iy, gly_c[0], gly_c[1], gly_c[2], (unsigned)(c * 235 / 4));
 +	}
 +}
 +static void icon_draw(unsigned *px, int w, int h, float cx, float cy, float sz, int ic) {
@@ -1081,7 +1237,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	unsigned r = sec_rgb[sec][0], g = sec_rgb[sec][1], b = sec_rgb[sec][2];
 +	float hw = sz * 0.5f, rad = sz * 0.28f;
 +	int X0 = (int)floorf(cx - hw), X1 = (int)ceilf(cx + hw), Y0 = (int)floorf(cy - hw), Y1 = (int)ceilf(cy + hw), ix, iy, sy, sx;
-+	for (iy = Y0; iy < Y1; iy++) for (ix = X0; ix < X1; ix++) { /* the tile: a vertical light-to-dark gradient */
++	if (ic_tile) for (iy = Y0; iy < Y1; iy++) for (ix = X0; ix < X1; ix++) { /* the tile: a vertical light-to-dark gradient */
 +		int c = 0;
 +		for (sy = 0; sy < 2; sy++) for (sx = 0; sx < 2; sx++) if (rr_sd(ix + 0.25f + 0.5f * sx, iy + 0.25f + 0.5f * sy, cx, cy, hw, hw, rad) <= 0) c++;
 +		if (c) {
@@ -1189,7 +1345,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +		g_line(px, w, h, cx, cy, sz, -0.2f, -0.2f, 0.2f, 0.2f, 0.09f); g_line(px, w, h, cx, cy, sz, -0.2f, 0.2f, 0.2f, -0.2f, 0.09f);
 +		break;
 +	case XRC_IC_POWER:
-+		g_arc(px, w, h, cx, cy, sz, 0.24f, 3.6f, 5.82f, 0.06f); g_rect(px, w, h, cx, cy, sz, 0, -0.2f, 0.06f, 0.26f);
++		g_arc(px, w, h, cx, cy, sz, 0.24f, 5.3f, 10.4f, 0.06f); g_rect(px, w, h, cx, cy, sz, 0, -0.2f, 0.06f, 0.26f);
 +		break;
 +	}
 +}
@@ -1205,7 +1361,14 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	snprintf(p, sizeof p, "%s/hd_textures/gui_resident/wfnt18.dds", hd);
 +	if (!font_load(&f18, p, 2200, 2320)) { if (!theme_said++) xrc_log("xrc: menu: no %s: the plain box\n", p); return 0; }
 +	snprintf(p, sizeof p, "%s/hd_textures/gui_resident/wfnt28.dds", hd);
-+	if (!font_load(&f28, p, 4890, 5020)) { if (!theme_said++) xrc_log("xrc: menu: no %s: the plain box\n", p); xrc_theme_free(); return 0; }
++	if (!font_load(&f28, p, 4890, 5020)) { if (!theme_said++) xrc_log("xrc: menu: no %s: the plain box\n", p); xrc_theme_free(); theme_state = 0; return 0; }
++	{ /* (the game's pictures: each one optional) */
++		Tex sheet;
++		snprintf(p, sizeof p, "%s/hd_textures/gui_resident/001.dds", hd); tex_load(p, &t_clock);
++		snprintf(p, sizeof p, "%s/hd_textures/gui_resident/button_set01.dds", hd); tex_load(p, &t_btn);
++		snprintf(p, sizeof p, "%s/hd_textures/gui_resident/cursor001.dds", hd);
++		if (tex_load(p, &sheet)) { hand_from_sheet(&sheet, &t_hand); tex_free(&sheet); }
++	}
 +	theme_state = 1;
 +	xrc_log("xrc: menu: the game's Settings look (%s)\n", hd);
 +	return 1;
@@ -1214,6 +1377,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	free(f18.px); f18.px = 0; f18.ok = 0;
 +	free(f28.px); f28.px = 0; f28.ok = 0;
 +	free(bd_px); bd_px = 0; bd_opaque = -1;
++	tex_free(&t_clock); tex_free(&t_btn); tex_free(&t_hand);
 +	theme_state = -1;
 +}
 +/* ---- the page: cards, one a section, three columns, the whole list in sight ---- */
@@ -1283,31 +1447,71 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +		blend(c->px, c->w, c->h, ix, iy, CR(col), CG(col), CB(col), (unsigned)((float)amax * t * t));
 +	}
 +}
-+/* what is behind the cards: over the game's own Settings screen a deep night-blue, else the picture dimmed and cooled */
++/* ---- the page, in the game's own grammar: black, the clockwork disc, light rules, banded rows with their slanted edge,
++ * the pointing hand, the pad's own button glyphs -- remade sharper, with controls and a mouse ---- */
 +static int bd_w, bd_h; /* (the backdrop kept: it depends only on the size and on whether the Settings screen is behind) */
++/* a picture's rectangle (the picture's pixels sx, sy, sw, sh) in design units */
++static void sprite(const Cv *c, const Tex *t, int sx, int sy, int sw, int sh, float x, float y, float rw, float rh, unsigned tint, float alpha) {
++	tex_blit(c->px, c->w, c->h, t, sx, sy, sw, sh, c->ox + x * c->s, c->oy + y * c->s, rw * c->s, rh * c->s, tint, alpha);
++}
++/* what is behind the page: the game's black with the clockwork disc faint in it; over the live game the picture shows
++ * through, dimmed */
 +static void backdrop(const Cv *c, int opaque) {
 +	int iy, ix;
 +	if (bd_px && bd_w == c->w && bd_h == c->h && bd_opaque == opaque) { memcpy(c->px, bd_px, (size_t)c->w * c->h * 4); return; }
 +	for (iy = 0; iy < c->h; iy++) {
 +		float t = (float)iy / (float)c->h;
-+		unsigned col = mixc(RGB3(15, 19, 33), RGB3(5, 6, 12), t), a = opaque ? 255u : (unsigned)(196.0f + 30.0f * t);
++		unsigned col = mixc(RGB3(7, 9, 16), RGB3(0, 0, 2), t), a = opaque ? 255u : (unsigned)(222.0f + 22.0f * t);
 +		unsigned pr = CR(col) * a / 255, pg = CG(col) * a / 255, pb = CB(col) * a / 255;
 +		unsigned v = pr | pg << 8 | pb << 16 | a << 24;
 +		for (ix = 0; ix < c->w; ix++) c->px[(size_t)iy * c->w + ix] = v;
 +	}
-+	soft_glow(c, 150, 40, 560, RGB3(62, 139, 255), opaque ? 62 : 40);
-+	soft_glow(c, 1160, 700, 620, RGB3(166, 107, 255), opaque ? 58 : 36);
-+	soft_glow(c, 1240, 60, 380, RGB3(34, 184, 216), opaque ? 30 : 20);
++	soft_glow(c, 90, 700, 520, RGB3(214, 60, 140), opaque ? 30 : 22);
++	soft_glow(c, 1150, 60, 560, RGB3(70, 110, 255), opaque ? 34 : 24);
++	sprite(c, &t_clock, 0, 0, t_clock.w, t_clock.h, 560, -20, 800, 800, RGB3(176, 204, 255), opaque ? 0.5f : 0.42f);
 +	free(bd_px);
 +	if ((bd_px = (unsigned *)malloc((size_t)c->w * c->h * 4))) { memcpy(bd_px, c->px, (size_t)c->w * c->h * 4); bd_w = c->w; bd_h = c->h; bd_opaque = opaque; }
 +}
-+
-+#define HEADH 38.0f
-+#define CARD_PAD 8.0f
-+#define CARD_GAP 14.0f
-+#define COL_GAP 16.0f
-+#define AREA_Y 116.0f
-+#define AREA_H 468.0f
++/* a horizontal rule across the whole surface, its light fading from a0 at the left to a1 at the right */
++static void rule(const Cv *c, float y, float th, unsigned col, unsigned a0, unsigned a1) {
++	int ix, iy, y0 = (int)floorf(c->oy + y * c->s), y1 = y0 + (int)(th * c->s + 0.5f);
++	if (y1 <= y0) y1 = y0 + 1;
++	for (ix = 0; ix < c->w; ix++) {
++		unsigned a = (unsigned)((float)a0 + ((float)a1 - (float)a0) * (float)ix / (float)c->w);
++		for (iy = y0; iy < y1; iy++) blend(c->px, c->w, c->h, ix, iy, CR(col), CG(col), CB(col), a);
++	}
++}
++/* a row's band: a parallelogram, its edges leaning with `slant` per design unit down; xl < -1000: square at the page's left edge */
++static void band(const Cv *c, float xl, float xr, float y, float rh, float slant, unsigned top, unsigned bot, unsigned a) {
++	int iy, y0 = (int)floorf(c->oy + y * c->s), y1 = (int)ceilf(c->oy + (y + rh) * c->s);
++	for (iy = y0; iy < y1; iy++) {
++		float d = ((float)iy + 0.5f - (c->oy + y * c->s)) / c->s, t = clamp01(d / rh);
++		float L = xl < -1000.0f ? c->ox : c->ox + (xl - slant * d) * c->s, R = c->ox + (xr - slant * d) * c->s;
++		unsigned col = mixc(top, bot, t);
++		int ix, x0 = (int)floorf(L), x1 = (int)ceilf(R);
++		if (x0 < 0) x0 = 0;
++		if (x1 > c->w) x1 = c->w;
++		for (ix = x0; ix < x1; ix++) {
++			float lo = (float)ix > L ? (float)ix : L, hi = (float)(ix + 1) < R ? (float)(ix + 1) : R, cov = hi - lo;
++			if (cov > 0.004f) blend(c->px, c->w, c->h, ix, iy, CR(col), CG(col), CB(col), (unsigned)((float)a * cov + 0.5f));
++		}
++	}
++}
++/* a silver pill: the game's own metal -- a bright rim, a dark groove, and what fills it (fill 0..1, in `col`) */
++static void pill(const Cv *c, float x, float y, float rw, float rh, float fill, unsigned col) {
++	rrect_(c, x, y, rw, rh, rh * 0.5f, RGB3(236, 240, 246), RGB3(92, 98, 112), 255, 0);
++	rrect_(c, x + 1.2f, y + 1.2f, rw - 2.4f, rh - 2.4f, (rh - 2.4f) * 0.5f, RGB3(8, 10, 16), RGB3(30, 34, 44), 255, 0);
++	if (fill > 0.001f) {
++		float fw = (rw - 2.4f) * fill;
++		if (fw < rh - 2.4f) fw = rh - 2.4f;
++		rrect_(c, x + 1.2f, y + 1.2f, fw, rh - 2.4f, (rh - 2.4f) * 0.5f, mixc(col, RGB3(255, 255, 255), 0.55f), mixc(col, RGB3(0, 0, 0), 0.25f), 255, 0);
++	}
++}
++static void knob(const Cv *c, float x, float y, float r, int lit, unsigned col) {
++	if (lit) soft_glow(c, x, y, r * 2.6f, col, 70);
++	dot(c, x, y + 0.6f, r + 1.1f, RGB3(0, 0, 0), 150);
++	rrect_(c, x - r, y - r, 2 * r, 2 * r, r, RGB3(255, 255, 255), RGB3(138, 146, 162), 255, 0);
++}
 +typedef struct { float x, y, w, h; int head, first, count, sec; } Card;
 +/* the cards into columns, in order (a column holds consecutive cards): the cut that makes the tallest column shortest */
 +static void split_columns(const Card *k, int nk, int ncol, int *start) {
@@ -1334,37 +1538,43 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	if (ncol == 1) { start[1] = nk; start[2] = nk; }
 +	if (ncol == 2) start[2] = nk;
 +}
-+/* a key hint's pieces: "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE" as keycaps and their words */
-+static float hints(const Cv *c, float x, float yc, const char *hint) {
-+	char buf[96], *seg, *nx;
-+	snprintf(buf, sizeof buf, "%s", hint);
-+	for (seg = buf; seg && *seg; seg = nx) {
-+		char *colon, *act;
-+		float kw;
-+		nx = strstr(seg, "   ");
-+		if (nx) { *nx = 0; nx += 3; }
-+		colon = strchr(seg, ':');
-+		if (!colon) continue;
-+		*colon = 0;
-+		act = colon + 1;
-+		while (*act == ' ') act++;
-+		kw = tw(&f18, 0.72f, seg) + 18;
-+		rrect(c, x, yc - 11, kw, 22, 7, RGB3(255, 255, 255), 30);
-+		rrect_line(c, x, yc - 11, kw, 22, 7, 1, RGB3(255, 255, 255), 70);
-+		tx(c, &f18, x + 9, yc + CAPH * 0.72f * 0.5f, 0.72f, seg, RGB3(240, 244, 250), 0);
-+		tx(c, &f18, x + kw + 9, yc + CAPH * 0.8f * 0.5f, 0.8f, act, RGB3(170, 178, 196), 1);
-+		x += kw + 9 + tw(&f18, 0.8f, act) + 26;
++#define BODY_TOP 158.0f
++#define BODY_BOT 626.0f
++#define HEAD_H 24.0f
++#define SEC_GAP 10.0f
++#define PINK RGB3(236, 72, 150)
++#define VIOLET RGB3(150, 104, 255)
++/* a pad button's glyph from the game's own sheet at design x, y, height gh; returns its width */
++static float pad_glyph(const Cv *c, int which, float x, float yc, float gh) {
++	static const int r[6][4] = {{0, 0, 96, 96}, {100, 0, 96, 96}, {208, 0, 136, 96}, {364, 0, 136, 96}, {300, 376, 96, 96}, {400, 376, 96, 96}};
++	float gw = gh * (float)r[which][2] / (float)r[which][3];
++	if (t_btn.px) sprite(c, &t_btn, r[which][0], r[which][1], r[which][2], r[which][3], x, yc - gh * 0.5f, gw, gh, 0xffffffffu, 1.0f);
++	return gw;
++}
++/* the chosen row's mark under it, the game's pink running to violet and out */
++static void sel_glow(const Cv *c, float x0, float x1, float y) {
++	int i, n = 48;
++	for (i = 0; i < n; i++) {
++		float t0 = (float)i / (float)n, t1 = (float)(i + 1) / (float)n;
++		aaline(c, x0 + (x1 - x0) * t0, y, x0 + (x1 - x0) * t1 + 0.6f, y, 1.8f, mixc(PINK, VIOLET, t0), (unsigned)(230.0f * (1.0f - t0 * t0)));
 +	}
-+	return x;
++}
++static void icon_flat(const Cv *c, float cx, float cy, float sz, int ic, unsigned col) {
++	ic_tile = 0; gly_c[0] = CR(col); gly_c[1] = CG(col); gly_c[2] = CB(col);
++	icon_draw(c->px, c->w, c->h, c->ox + cx * c->s, c->oy + cy * c->s, sz * c->s, ic);
++	ic_tile = 1; gly_c[0] = gly_c[1] = gly_c[2] = 245;
++}
++static void chevron(const Cv *c, float x, float cy, int dir, unsigned a) {
++	aaline(c, x - 2.4f * (float)dir, cy - 4.6f, x + 2.4f * (float)dir, cy, 1.7f, RGB3(255, 255, 255), a);
++	aaline(c, x + 2.4f * (float)dir, cy, x - 2.4f * (float)dir, cy + 4.6f, 1.7f, RGB3(255, 255, 255), a);
 +}
 +
-+/* the page: the cards' height from how many rows there are (36 design px at most, 18 at least, the text with it) */
 +void xrc_theme_paint(unsigned *px, int w, int h, const XrcMenuPage *p) {
 +	static XrcMenuHit hit[XRC_MENU_PAGE_ROWS];
 +	static Card card[16];
 +	Cv c;
 +	int n = p->n, nact = 0, body, nk = 0, ncol, start[3], i, col, nh = 0, any_pending = 0;
-+	float cw, rowh, ls, x_first, gutter;
++	float rowh = 30, ls, colw, x_first;
 +	if (!xrc_theme_ready() || w < 64 || h < 64) return;
 +	c.px = px; c.w = w; c.h = h;
 +	c.s = (float)w / 1280.0f < (float)h / 720.0f ? (float)w / 1280.0f : (float)h / 720.0f;
@@ -1380,162 +1590,148 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	}
 +	for (i = body; i < n; i++) if (p->row[i].pending) any_pending = 1;
 +	backdrop(&c, p->opaque);
-+	/* the title, and the sections' colours as a line under it */
-+	tx(&c, &f28, 48, 76, 1.0f, "Settings", RGB3(255, 255, 255), 1);
-+	tx(&c, &f18, 48 + tw(&f28, 1.0f, "Settings") + 22, 76, 0.86f, "ALBARECOMP", RGB3(150, 160, 182), 1);
-+	for (i = 0; i < 1184; i++) {
-+		float t = nk > 1 ? (float)i / 1184.0f * (float)(nk - 1) : 0;
-+		int k0 = (int)t, k1 = k0 + 1 < nk ? k0 + 1 : k0;
-+		unsigned cc = nk ? mixc(sec_col(card[k0].sec), sec_col(card[k1].sec), t - (float)k0) : RGB3(62, 139, 255);
-+		float edge = (float)(i < 40 ? i : 1184 - i < 40 ? 1184 - i : 40) / 40.0f;
-+		aaline(&c, 48 + (float)i, 98, 49 + (float)i, 98, 2.0f, cc, (unsigned)(150.0f * (0.35f + 0.65f * edge)));
-+	}
++
++	/* the head: HELP and what the chosen option does, the double rule, the title */
++	tx(&c, &f18, 72, 56, 0.76f, "HELP", RGB3(132, 142, 164), 1);
++	if (p->sel >= 0 && p->help[0]) tx(&c, &f18, 72 + tw(&f18, 0.76f, "HELP") + 20, 56, 0.9f, p->help, RGB3(244, 246, 252), 1);
++	rule(&c, 72, 2.0f, RGB3(255, 255, 255), 235, 50);
++	rule(&c, 78, 1.0f, RGB3(255, 255, 255), 80, 14);
++	tx(&c, &f28, 640 - tw(&f28, 1.0f, "Settings") * 0.5f, 126, 1.0f, "Settings", RGB3(255, 255, 255), 1);
++	aaline(&c, 640 - tw(&f28, 1.0f, "Settings") * 0.5f - 16, 136, 640 + tw(&f28, 1.0f, "Settings") * 0.5f + 16, 136, 1.2f, RGB3(255, 255, 255), 200);
++	tx(&c, &f18, 72, 126, 0.72f, "ALBARECOMP", RGB3(128, 140, 168), 1);
++
 +	if (nk) {
-+		ncol = nk < 3 ? nk : 3;
-+		split_columns(card, nk, ncol, start);
-+		cw = (1184.0f - (float)(ncol - 1) * COL_GAP) / (float)ncol;
-+		if (cw > 420.0f) cw = 420.0f;
-+		x_first = (1280.0f - ((float)ncol * cw + (float)(ncol - 1) * COL_GAP)) * 0.5f;
-+		rowh = 36.0f;
-+		for (col = 0; col < ncol; col++) {
-+			int k0 = start[col], k1 = col + 1 < ncol ? start[col + 1] : nk, rows = 0, kk;
-+			float fixed = (float)(k1 - k0) * (HEADH + 2 + CARD_PAD) + (float)(k1 - k0 > 0 ? k1 - k0 - 1 : 0) * CARD_GAP, rh;
-+			for (kk = k0; kk < k1; kk++) rows += card[kk].count;
-+			rh = rows ? (AREA_H - fixed) / (float)rows : 36.0f;
-+			if (rh < rowh) rowh = rh;
++		int ncolmax = nk < 3 ? nk : 3;
++		for (ncol = nk < 2 ? 1 : 2; ; ncol++) {
++			float worst = 40.0f;
++			split_columns(card, nk, ncol, start);
++			for (col = 0; col < ncol; col++) {
++				int k0 = start[col], k1 = col + 1 < ncol ? start[col + 1] : nk, rows = 0, kk;
++				float fixed;
++				for (kk = k0; kk < k1; kk++) rows += card[kk].count;
++				fixed = (float)(k1 - k0) * HEAD_H + (float)(k1 - k0 > 0 ? k1 - k0 - 1 : 0) * SEC_GAP;
++				if (rows) { float rh = (BODY_BOT - BODY_TOP - fixed) / (float)rows; if (rh < worst) worst = rh; }
++			}
++			rowh = worst > 30.0f ? 30.0f : worst;
++			if (rowh >= 21.0f || ncol >= ncolmax) break;
 +		}
-+		if (rowh < 18.0f) rowh = 18.0f;
-+		ls = rowh / 36.0f * 0.94f;
-+		if (ls > 0.86f) ls = 0.86f;
-+		if (ls < 0.62f) ls = 0.62f;
-+		gutter = rowh * 0.64f;
-+		if (gutter > 22.0f) gutter = 22.0f;
++		if (rowh < 17.0f) rowh = 17.0f;
++		ls = rowh / 30.0f * 0.84f;
++		if (ls > 0.84f) ls = 0.84f;
++		if (ls < 0.6f) ls = 0.6f;
++		colw = ncol == 1 ? 640.0f : ncol == 2 ? 548.0f : 366.0f;
++		x_first = (1280.0f - ((float)ncol * colw + (float)(ncol - 1) * 40.0f)) * 0.5f;
 +		for (col = 0; col < ncol; col++) {
 +			int k0 = start[col], k1 = col + 1 < ncol ? start[col + 1] : nk, kk, r;
-+			float y = AREA_Y;
++			float y = BODY_TOP, cx = x_first + (float)col * (colw + 40.0f);
++			float lab_w = colw * 0.6f, xl = col == 0 ? -2000.0f : cx - 16.0f, slant = 0.72f;
 +			for (kk = k0; kk < k1; kk++) {
 +				Card *cd = &card[kk];
-+				unsigned acc = sec_col(cd->sec);
-+				float cx = x_first + (float)col * (cw + COL_GAP), ry;
-+				cd->x = cx; cd->y = y; cd->w = cw; cd->h = HEADH + 2 + (float)cd->count * rowh + CARD_PAD;
-+				rrect_(&c, cx, y, cw, cd->h, 14, RGB3(26, 31, 46), RGB3(15, 18, 28), 226, 0);
-+				rrect_(&c, cx + 1, y + 1, cw - 2, HEADH, 13, mixc(RGB3(26, 31, 46), acc, 0.34f), RGB3(26, 31, 46), 230, 0);
-+				rrect_line(&c, cx, y, cw, cd->h, 14, 1, RGB3(255, 255, 255), 30);
-+				icon_draw(px, w, h, c.ox + (cx + 14 + 11) * c.s, c.oy + (y + HEADH * 0.5f + 1) * c.s, 22 * c.s, p->row[cd->head].icon);
-+				tx(&c, &f18, cx + 14 + 22 + 10, y + HEADH * 0.5f + 1 + CAPH * 0.92f * 0.5f, 0.92f, p->row[cd->head].label, mixc(acc, RGB3(255, 255, 255), 0.5f), 1);
-+				ry = y + HEADH + 2;
++				unsigned acc = sec_col(cd->sec), accp = mixc(acc, RGB3(255, 255, 255), 0.42f);
++				float ry, hy = y + HEAD_H * 0.62f;
++				cd->x = cx; cd->y = y; cd->w = colw; cd->h = HEAD_H + (float)cd->count * rowh;
++				icon_flat(&c, cx + 24, hy - 3, 15, p->row[cd->head].icon, accp);
++				tx(&c, &f18, cx + 42, hy + CAPH * 0.7f * 0.5f - 2, 0.7f, p->row[cd->head].label, accp, 1);
++				aaline(&c, cx + 42 + tw(&f18, 0.7f, p->row[cd->head].label) + 12, hy - 2, cx + colw, hy - 2, 1.0f, acc, 110);
++				ry = y + HEAD_H;
 +				for (r = 0; r < cd->count; r++, ry += rowh) {
 +					const XrcMenuRow *row = &p->row[cd->first + r];
 +					int sel = cd->first + r == p->sel;
-+					float cy = ry + rowh * 0.5f, re = cx + cw - 14, ctl0, ctl1, lab_x = cx + 14 + gutter + 10, base = cy + CAPH * ls * 0.5f;
-+					unsigned lc = sel ? RGB3(255, 255, 255) : RGB3(214, 220, 232);
++					float cy = ry + rowh * 0.5f, re = cx + colw - 16, ctl0 = re, ctl1 = re, hm0 = 0, hm1 = 0, base = cy + CAPH * ls * 0.5f, lab_x = cx + 42;
++					unsigned lc = sel ? RGB3(255, 255, 255) : RGB3(226, 230, 240);
 +					if (sel) {
-+						rrect_(&c, cx + 5, ry + 1, cw - 10, rowh - 2, 9, mixc(RGB3(26, 31, 46), acc, 0.5f), mixc(RGB3(26, 31, 46), acc, 0.28f), 255, 0);
-+						rrect_line(&c, cx + 5, ry + 1, cw - 10, rowh - 2, 9, 1, mixc(acc, RGB3(255, 255, 255), 0.25f), 190);
-+						rrect(&c, cx + 5, ry + rowh * 0.22f, 3, rowh * 0.56f, 1.5f, mixc(acc, RGB3(255, 255, 255), 0.4f), 255);
-+					}
-+					icon_draw(px, w, h, c.ox + (cx + 14 + gutter * 0.5f) * c.s, c.oy + cy * c.s, gutter * c.s, row->icon);
-+					{ /* the value's control first (its width), then the label in what is left of the row: shrunk to fit */
-+						float lw = tw(&f18, ls, row->label), ctlw, track = 76, vw = 0, lsl = ls, room;
-+						if (row->vtype == XRC_VT_TOGGLE) ctlw = 34 + 9 + tw(&f18, ls * 0.9f, row->value);
-+						else if (row->vtype == XRC_VT_SLIDER) { vw = tw(&f18, ls, "000%"); if (tw(&f18, ls, row->value) > vw) vw = tw(&f18, ls, row->value); ctlw = vw + 12 + track; }
-+						else if (row->vtype == XRC_VT_CHOICE) ctlw = tw(&f18, ls, row->value) + 36;
++						band(&c, xl, cx + lab_w, ry, rowh, slant, RGB3(190, 198, 216), RGB3(30, 34, 48), 255);
++						band(&c, cx + lab_w - 2, cx + colw, ry, rowh, 0.0f, RGB3(255, 255, 255), RGB3(255, 255, 255), 14);
++					} else band(&c, xl, cx + lab_w, ry, rowh, slant, RGB3(132, 140, 160), RGB3(8, 9, 14), 240);
++					aaline(&c, xl < -1000.0f ? 0.0f : xl, ry + 0.5f, cx + colw, ry + 0.5f, 1.0f, RGB3(255, 255, 255), sel ? 255 : 150);
++					if (sel) sel_glow(&c, xl < -1000.0f ? 0.0f : xl, cx + colw, ry + rowh - 0.4f);
++					icon_flat(&c, cx + 24, cy, rowh * 0.62f > 17 ? 17 : rowh * 0.62f, row->icon, sel ? RGB3(255, 255, 255) : mixc(sec_col(sec_of_icon(row->icon)), RGB3(255, 255, 255), 0.5f));
++					{
++						float lw = tw(&f18, ls, row->label), ctlw, track = 78, vw = 0, lsl = ls, room;
++						if (row->vtype == XRC_VT_TOGGLE) ctlw = 38 + 12 + tw(&f18, ls * 0.92f, row->value);
++						else if (row->vtype == XRC_VT_SLIDER) { vw = tw(&f18, ls, "000%"); if (tw(&f18, ls, row->value) > vw) vw = tw(&f18, ls, row->value); ctlw = vw + 14 + track; }
++						else if (row->vtype == XRC_VT_CHOICE) ctlw = tw(&f18, ls, row->value) + 30;
 +						else ctlw = row->value[0] ? tw(&f18, ls, row->value) : 0;
 +						room = re - ctlw - 14 - lab_x;
 +						if (row->vtype == XRC_VT_SLIDER && lw > room) { float cut = lw - room > track - 36 ? track - 36 : lw - room; track -= cut; ctlw -= cut; room += cut; }
 +						if (lw > room) lsl = ls * (room > 0 ? room / lw : 0.5f);
 +						if (lsl < ls * 0.6f) lsl = ls * 0.6f;
 +						tx(&c, &f18, lab_x, cy + CAPH * lsl * 0.5f, lsl, row->label, lc, 1);
-+						ctl0 = ctl1 = re;
 +						if (row->vtype == XRC_VT_TOGGLE) {
-+							float sx = re - 34, sw_ = 34, shh = 18, kx = row->on ? sx + sw_ - shh * 0.5f : sx + shh * 0.5f;
-+							unsigned tcol = row->on ? mixc(acc, RGB3(255, 255, 255), 0.18f) : RGB3(78, 86, 106);
-+							rrect_(&c, sx, cy - shh * 0.5f, sw_, shh, shh * 0.5f, tcol, mixc(tcol, RGB3(0, 0, 0), 0.18f), 255, 0);
-+							dot(&c, kx, cy, 6.5f, RGB3(255, 255, 255), 255);
-+							tx_r(&c, &f18, sx - 9, base, ls * 0.9f, row->value, row->on ? mixc(acc, RGB3(255, 255, 255), 0.55f) : RGB3(136, 145, 166), 1);
++							float sw_ = 38, sh_ = 13, sx = re - sw_, kr = 5.2f;
++							pill(&c, sx, cy - sh_ * 0.5f, sw_, sh_, row->on ? 1.0f : 0.0f, mixc(acc, RGB3(255, 255, 255), 0.2f));
++							knob(&c, row->on ? sx + sw_ - sh_ * 0.5f : sx + sh_ * 0.5f, cy, kr, row->on, acc);
++							tx_r(&c, &f18, sx - 12, base, ls * 0.92f, row->value, row->on ? RGB3(255, 255, 255) : RGB3(150, 158, 178), 1);
 +							ctl0 = re - ctlw; ctl1 = re;
 +						} else if (row->vtype == XRC_VT_SLIDER) {
-+							float tr = re - vw - 12, tl = tr - track, kx = tl + track * (float)row->frac / 1000.0f;
-+							rrect(&c, tl, cy - 2.5f, track, 5, 2.5f, RGB3(255, 255, 255), 38);
-+							if (row->frac > 0) rrect_(&c, tl, cy - 2.5f, kx - tl, 5, 2.5f, mixc(acc, RGB3(0, 0, 0), 0.15f), mixc(acc, RGB3(255, 255, 255), 0.35f), 255, 0);
-+							if (sel) dot(&c, kx, cy, 8.5f, acc, 70);
-+							dot(&c, kx, cy, sel ? 5.5f : 4.5f, RGB3(255, 255, 255), 255);
-+							tx_r(&c, &f18, re, base, ls, row->value, sel ? RGB3(255, 255, 255) : RGB3(226, 231, 242), 1);
-+							ctl0 = tl - 4; ctl1 = tr + 4;
++							float tr = re - vw - 14, tl = tr - track, kx = tl + 3 + (track - 6) * (float)row->frac / 1000.0f;
++							pill(&c, tl, cy - 4.5f, track, 9, (float)row->frac / 1000.0f, acc);
++							knob(&c, kx, cy, sel ? 6.4f : 5.4f, sel, acc);
++							tx_r(&c, &f18, re, base, ls, row->value, sel ? RGB3(255, 255, 255) : RGB3(228, 232, 242), 1);
++							ctl0 = tl - 4; ctl1 = tr + 4; hm0 = tl + 3; hm1 = tr - 3;
 +						} else if (row->vtype == XRC_VT_CHOICE) {
-+							float pv = tw(&f18, ls, row->value), pw = pv + 36, px0 = re - pw, ph = rowh - 12 > 26 ? 26 : rowh - 12;
-+							rrect(&c, px0, cy - ph * 0.5f, pw, ph, ph * 0.5f, sel ? mixc(acc, RGB3(0, 0, 0), 0.25f) : RGB3(255, 255, 255), sel ? 210 : 26);
-+							if (!sel) rrect_line(&c, px0, cy - ph * 0.5f, pw, ph, ph * 0.5f, 1, RGB3(255, 255, 255), 44);
-+							tx(&c, &f18, px0 + (pw - pv) * 0.5f, base, ls, row->value, RGB3(255, 255, 255), 1);
-+							if (sel) {
-+								float ax = px0 + 9, bx = px0 + pw - 9;
-+								aaline(&c, ax + 2.5f, cy - 4.5f, ax - 2.5f, cy, 1.8f, RGB3(255, 255, 255), 235); aaline(&c, ax - 2.5f, cy, ax + 2.5f, cy + 4.5f, 1.8f, RGB3(255, 255, 255), 235);
-+								aaline(&c, bx - 2.5f, cy - 4.5f, bx + 2.5f, cy, 1.8f, RGB3(255, 255, 255), 235); aaline(&c, bx + 2.5f, cy, bx - 2.5f, cy + 4.5f, 1.8f, RGB3(255, 255, 255), 235);
-+							}
-+							ctl0 = px0; ctl1 = re;
++							float pv = tw(&f18, ls, row->value), x1 = re;
++							tx_r(&c, &f18, x1 - 11, base, ls, row->value, RGB3(255, 255, 255), 1);
++							aaline(&c, x1 - 11 - pv, cy + CAPH * ls * 0.5f + 3.2f, x1 - 11, cy + CAPH * ls * 0.5f + 3.2f, 1.0f, sel ? mixc(PINK, RGB3(255, 255, 255), 0.35f) : RGB3(255, 255, 255), sel ? 230 : 60);
++							if (sel) { chevron(&c, x1 - 11 - pv - 12, cy, -1, 235); chevron(&c, x1 - 4, cy, 1, 235); }
++							ctl0 = x1 - 11 - pv - 18; ctl1 = x1;
 +						} else if (row->value[0]) {
-+							tx_r(&c, &f18, re, base, ls, row->value, RGB3(226, 231, 242), 1);
++							tx_r(&c, &f18, re, base, ls, row->value, RGB3(232, 236, 246), 1);
 +							ctl0 = re - tw(&f18, ls, row->value); ctl1 = re;
 +						}
 +					}
-+					if (row->pending) dot(&c, ctl0 - 10, cy, 3.5f, RGB3(255, 190, 70), 255);
++					if (row->pending) dot(&c, ctl0 - 9, cy, 3.2f, RGB3(255, 190, 70), 255);
++					if (sel && t_hand.px) sprite(&c, &t_hand, 0, 0, 234, 128, cx - 58, cy - rowh * 0.62f, rowh * 1.24f * 1.828f, rowh * 1.24f, 0xffffffffu, 1.0f);
 +					if (nh < XRC_MENU_PAGE_ROWS) {
-+						hit[nh].x0 = (int)(c.ox + cx * c.s); hit[nh].x1 = (int)(c.ox + (cx + cw) * c.s);
++						hit[nh].x0 = (int)(c.ox + (xl < -1000.0f ? 0.0f : xl) * c.s); hit[nh].x1 = (int)(c.ox + (cx + colw) * c.s);
 +						hit[nh].y0 = (int)(c.oy + ry * c.s); hit[nh].y1 = (int)(c.oy + (ry + rowh) * c.s);
 +						hit[nh].cx0 = (int)(c.ox + ctl0 * c.s); hit[nh].cx1 = (int)(c.ox + ctl1 * c.s);
++						hit[nh].m0 = (int)(c.ox + hm0 * c.s); hit[nh].m1 = (int)(c.ox + hm1 * c.s);
++						if (hm1 <= hm0) hit[nh].m0 = hit[nh].m1 = 0;
++						if (hit[nh].x0 < 0) hit[nh].x0 = 0;
 +						hit[nh].item = row->item; nh++;
 +					}
 +				}
-+				y += cd->h + CARD_GAP;
++				y += cd->h + SEC_GAP;
 +			}
 +		}
 +	}
-+	/* what the chosen row does */
-+	if (p->sel >= 0 && p->help[0]) {
-+		const XrcMenuRow *row = &p->row[p->sel];
-+		int sec = row->kind == XRC_MR_QUIT ? 5 : sec_of_icon(row->icon);
-+		rrect(&c, 48, 598, 1184, 40, 11, RGB3(255, 255, 255), 20);
-+		rrect_line(&c, 48, 598, 1184, 40, 11, 1, RGB3(255, 255, 255), 34);
-+		icon_draw(px, w, h, c.ox + (48 + 12 + 12) * c.s, c.oy + 618 * c.s, 24 * c.s, row->icon);
-+		tx(&c, &f18, 48 + 12 + 24 + 12, 618 + CAPH * 0.88f * 0.5f, 0.88f, p->help, mixc(sec_col(sec), RGB3(255, 255, 255), 0.82f), 1);
-+		(void)sec;
-+	}
-+	if (any_pending) {
-+		dot(&c, 1232 - 14 - tw(&f18, 0.72f, "AT NEXT START") - 8, 618, 3.5f, RGB3(255, 190, 70), 255);
-+		tx_r(&c, &f18, 1232 - 14, 618 + CAPH * 0.72f * 0.5f, 0.72f, "AT NEXT START", RGB3(255, 205, 120), 1);
-+	}
-+	/* the keys, and the page's two buttons */
-+	hints(&c, 48, 664, p->hint[0] ? p->hint : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE");
++
++	/* the foot: the rule, the pad's glyphs and their words, and the page's two buttons */
++	rule(&c, 640, 1.0f, RGB3(255, 255, 255), 150, 40);
++	rule(&c, 645, 1.0f, RGB3(255, 255, 255), 50, 10);
 +	{
-+		float right = 1232;
++		float x = 72, yc = 676, gh = 26, ty = yc + CAPH * 0.78f * 0.5f;
++		x += pad_glyph(&c, 4, x, yc, gh) + 7; tx(&c, &f18, x, ty, 0.78f, "SELECT", RGB3(232, 236, 246), 1); x += tw(&f18, 0.78f, "SELECT") + 26;
++		x += pad_glyph(&c, 5, x, yc, gh) + 7; tx(&c, &f18, x, ty, 0.78f, "CHANGE", RGB3(232, 236, 246), 1); x += tw(&f18, 0.78f, "CHANGE") + 26;
++		x += pad_glyph(&c, 2, x, yc, gh) + 3; x += pad_glyph(&c, 3, x, yc, gh) + 7; tx(&c, &f18, x, ty, 0.78f, "SECTION", RGB3(232, 236, 246), 1); x += tw(&f18, 0.78f, "SECTION") + 26;
++		if (any_pending) { dot(&c, x + 4, yc, 3.4f, RGB3(255, 190, 70), 255); tx(&c, &f18, x + 14, ty, 0.72f, "AT NEXT START", RGB3(255, 208, 128), 1); }
++		x = 1208;
 +		for (i = n - 1; i >= body; i--) {
 +			const XrcMenuRow *row = &p->row[i];
 +			int sel = i == p->sel, quit = row->kind == XRC_MR_QUIT;
-+			unsigned acc = quit ? sec_col(5) : sec_col(0);
 +			const char *label = row->value[0] ? row->value : row->label;
-+			float bw = 22 + 10 + tw(&f18, 0.84f, label) + 32, bx = right - bw, by = 646, bh = 36;
++			float lw = tw(&f18, 0.78f, label), iw = quit ? 18.0f : gh, bw = 14 + iw + 8 + lw + 14, bx = x - bw;
 +			if (sel) {
-+				rrect_(&c, bx, by, bw, bh, 12, mixc(acc, RGB3(255, 255, 255), 0.12f), mixc(acc, RGB3(0, 0, 0), 0.25f), 245, 0);
-+				rrect_line(&c, bx, by, bw, bh, 12, 1, mixc(acc, RGB3(255, 255, 255), 0.5f), 220);
-+			} else {
-+				rrect(&c, bx, by, bw, bh, 12, RGB3(255, 255, 255), 22);
-+				rrect_line(&c, bx, by, bw, bh, 12, 1, RGB3(255, 255, 255), 56);
-+			}
-+			icon_draw(px, w, h, c.ox + (bx + 16 + 11) * c.s - 5 * c.s, c.oy + (by + bh * 0.5f) * c.s, 22 * c.s, row->icon);
-+			tx(&c, &f18, bx + 16 + 22 + 5, by + bh * 0.5f + CAPH * 0.84f * 0.5f, 0.84f, label, RGB3(255, 255, 255), 1);
++				band(&c, bx, x, yc - 16, 32, 0.4f, RGB3(236, 238, 246), RGB3(34, 38, 52), 255);
++				sel_glow(&c, bx - 6, x, yc + 15.6f);
++			} else band(&c, bx, x, yc - 16, 32, 0.4f, RGB3(120, 128, 148), RGB3(8, 9, 14), 200);
++			if (quit) icon_flat(&c, bx + 14 + 9, yc, 22, row->icon, sel ? RGB3(255, 255, 255) : RGB3(255, 150, 150));
++			else pad_glyph(&c, 0, bx + 14, yc, gh - 2);
++			tx(&c, &f18, bx + 14 + iw + 8, ty, 0.78f, label, RGB3(255, 255, 255), 1);
 +			if (nh < XRC_MENU_PAGE_ROWS) {
-+				hit[nh].x0 = (int)(c.ox + bx * c.s); hit[nh].x1 = (int)(c.ox + (bx + bw) * c.s);
-+				hit[nh].y0 = (int)(c.oy + by * c.s); hit[nh].y1 = (int)(c.oy + (by + bh) * c.s);
-+				hit[nh].cx0 = hit[nh].cx1 = 0; hit[nh].item = row->item; nh++;
++				hit[nh].x0 = (int)(c.ox + bx * c.s); hit[nh].x1 = (int)(c.ox + x * c.s);
++				hit[nh].y0 = (int)(c.oy + (yc - 16) * c.s); hit[nh].y1 = (int)(c.oy + (yc + 16) * c.s);
++				hit[nh].cx0 = hit[nh].cx1 = hit[nh].m0 = hit[nh].m1 = 0; hit[nh].item = row->item; nh++;
 +			}
-+			right = bx - 12;
++			x = bx - 14;
 +		}
 +	}
 +	xrc_menu_mouse_geom(w, h, nh, hit); /* (a mouse: which row, and where) */
 +}
 diff -ruN a/runtime/xrc_theme_glyphs.h b/runtime/xrc_theme_glyphs.h
 --- a/runtime/xrc_theme_glyphs.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme_glyphs.h	2026-12-07 16:35:19.033404462 +0200
++++ b/runtime/xrc_theme_glyphs.h	2026-12-07 17:39:06.962741251 +0200
 @@ -0,0 +1,52 @@
 +/* the ASCII glyphs of the game's own font sheets ... */
 +static const TGlyph g18[94] = { /* '!' .. '~' */
@@ -1591,7 +1787,7 @@ diff -ruN a/runtime/xrc_theme_glyphs.h b/runtime/xrc_theme_glyphs.h
 +#define BASE28 4991
 diff -ruN a/runtime/xrc_theme.h b/runtime/xrc_theme.h
 --- a/runtime/xrc_theme.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.h	2026-12-07 16:35:19.034614179 +0200
++++ b/runtime/xrc_theme.h	2026-12-07 17:39:06.961499275 +0200
 @@ -0,0 +1,20 @@
 +/* xrc_theme.h -- the game's own look for the in-game options page (FFXIII-2's Settings screen): its font sheets
 + * (wfnt18 body, wfnt28 title, from the HD GUI pack), its pointing-hand cursor and the row bands the Settings screen

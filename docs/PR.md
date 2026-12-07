@@ -1,17 +1,18 @@
 # Options: the in-game menu drawn as the game's own Settings screen
 
-The in-game options menu is a modern card page now, instead of the 5x7 debug box: the game's font sheets (wfnt18 /
-wfnt28 from the HD GUI pack), a gradient backdrop, one rounded card per section with a themed icon tile per row,
-real controls (toggles, sliders with their value, pills for choices), a help line for the selected option and keycap
-hints, all anti-aliased shapes in `xrc_theme.c` (no image assets, sharp at 4K). The rows, values, keys and the `.cfg`
-round trip are unchanged.
+The in-game options menu is the game's own Settings screen remade, instead of the 5x7 debug box: the black of its menus,
+its light rules and HELP line, the banded rows with their slanted edge, the pointing hand, the pad's button glyphs in
+the footer, and the clockwork disc faint behind it all -- every picture the game's own, decoded from the player's
+install at the first frame (`wfnt18`/`wfnt28`, `cursor001`, `button_set01`, `001`), none shipped. New on top of the
+game's screen: every option on one page in two columns, switches, sliders with their value, the chosen option's
+explanation in the HELP line, a themed icon per option. The rows, values, keys and the `.cfg` round trip are unchanged.
 
 It also opens where the game's screen does: the pause menu's (or the title's) **Settings** shows the page over it,
 opaque, so the game's own screen is not seen first; close it and that screen is behind, natively navigable. `F1` still
 opens it over the live game, dimmed.
 
-Every option is on one page at any size or aspect, the mouse hovers, clicks, steps and drags sliders (right click
-back), `PgUp`/`PgDn` jump a section, and the sheets load at the first frame, so the old box never flashes first.
+The mouse hovers, clicks, steps and drags sliders (right click back), `PgUp`/`PgDn` (pad `LB`/`RB`) jump a section, and
+the sheets load at the first frame, so the old box never flashes first.
 
 The single patch is `patches/0001-settings-page.patch` in this branch; it applies to the bundle's sources
 (`runtime/...`) with `patch -p1`. New files: `runtime/xrc_theme.c`, `xrc_theme.h`, `xrc_theme_glyphs.h`. Changed:
@@ -22,7 +23,7 @@ when the page drew).
 How it works:
 
 - The sheets are decoded from the player's own install (`XRC_HD_DIR/hd_textures/gui_resident/wfnt18.dds`,
-  `wfnt28.dds`), only the ASCII band. The source carries their glyph rectangles and advances only
+  `wfnt28.dds`, `cursor001.dds`, `button_set01.dds`, `001.dds`), only the ASCII band. The source carries their glyph rectangles and advances only
   (`xrc_theme_glyphs.h`): no game data, no font bitmaps.
 - The page is RGBA8 premultiplied, painted at the back buffer's resolution (once per change), uploaded through the
   frame ring and blended by `blit_draw` (prog 3), exactly like the Android touch controls but into the picture
