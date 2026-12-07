@@ -1,6 +1,6 @@
 diff -ruN a/runtime/hle_d3d9.c b/runtime/hle_d3d9.c
---- a/runtime/hle_d3d9.c	2026-12-07 15:34:54.184729349 +0200
-+++ b/runtime/hle_d3d9.c	2026-12-07 15:34:54.184729349 +0200
+--- a/runtime/hle_d3d9.c	2026-12-07 16:35:24.500706577 +0200
++++ b/runtime/hle_d3d9.c	2026-12-07 16:35:19.022444206 +0200
 @@ -22,6 +22,8 @@
  #include <x86intrin.h> /* (__rdtsc) */
  #endif
@@ -21,8 +21,8 @@ diff -ruN a/runtime/hle_d3d9.c b/runtime/hle_d3d9.c
  	sh_frame(dev.frames);
  	vsc_frame();
 diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
---- a/runtime/hle_dinput.c	2026-12-07 15:34:54.185729395 +0200
-+++ b/runtime/hle_dinput.c	2026-12-07 15:34:54.203356155 +0200
+--- a/runtime/hle_dinput.c	2026-12-07 16:36:13.322858174 +0200
++++ b/runtime/hle_dinput.c	2026-12-07 16:35:19.024397477 +0200
 @@ -13,6 +13,7 @@
  #include <string.h>
  #include <time.h>
@@ -97,10 +97,10 @@ diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
  	void *gc = slot >= 0 && slot < NPAD ? pads[slot].gc : 0;
  	u32 taps = xrc_pad_taps;
 +	pad_taps_pov = taps;
- 	if (pad_ok > 0) P_GameControllerUpdate();
- 	if (pad_virt) {
- 		static u32 was;
-@@ -856,6 +903,25 @@
+ 	{ /* (XRC_PAD_LOG: the game's own data format, once -- which object is which) */
+ 		const char *e = xrc_tool_env("XRC_PAD_LOG");
+ 		static int said;
+@@ -861,6 +908,25 @@
  		P_GameControllerUpdate();
  	}
  	xrc_pad_taps = 0;
@@ -127,8 +127,8 @@ diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
  	if (!gc || !P_GameControllerGetAttached(gc)) {
  		/* (the controller gone -- a flaky one drops out and comes back: the game keeps reading this device and need not
 diff -ruN a/runtime/hle_user32.c b/runtime/hle_user32.c
---- a/runtime/hle_user32.c	2026-12-07 15:34:54.186729442 +0200
-+++ b/runtime/hle_user32.c	2026-12-07 15:34:54.203989126 +0200
+--- a/runtime/hle_user32.c	2026-12-07 16:36:13.329950462 +0200
++++ b/runtime/hle_user32.c	2026-12-07 16:35:19.025428936 +0200
 @@ -11,6 +11,7 @@
  #include <stdlib.h>
  #include <string.h>
@@ -145,7 +145,7 @@ diff -ruN a/runtime/hle_user32.c b/runtime/hle_user32.c
  	if (cursor_count >= 0 && cx >= 0 && (h = mouse_wnd(&x, &y))) { cur_x += cx - x; cur_y += cy - y; }
  	else { static float ax, ay; cur_x += xrc_mouse_scale(dx, &ax); cur_y += xrc_mouse_scale(dy, &ay); } /* (relative: the mouse look -- XRC_MOUSE_SENS) */
  	if (xrc_tool_env("XRC_TRACE_INPUT")) { static int n; if (n++ < 40) fprintf(stderr, "xrc: input: mouse move d %d,%d pointer %d,%d (ShowCursor count %d, mouse look %d) -> cursor %d,%d\n", dx, dy, cx, cy, cursor_count, xrc_user32_mouse_look(), cur_x, cur_y); }
-@@ -581,6 +583,17 @@
+@@ -581,6 +583,21 @@
  	int x, y;
  	u32 h;
  	if (b < 1 || b > 5) return;
@@ -159,13 +159,17 @@ diff -ruN a/runtime/hle_user32.c b/runtime/hle_user32.c
 +		}
 +		return;
 +	}
-+
++	{ /* XRC_CURSOR=x,y (tools: a click at that point, the window's pixels -- the menus' mouse) */
++		const char *e = xrc_tool_env("XRC_CURSOR");
++		int cx, cy;
++		if (e && sscanf(e, "%d,%d", &cx, &cy) == 2) { cur_x = cx; cur_y = cy; }
++	}
  	if (down) mouse_mk |= bit[b]; else mouse_mk &= ~bit[b];
  	if ((h = mouse_wnd(&x, &y))) post(h, msg[b] + (down ? 0u : 1u), mk_keys() | (b >= 4 ? (u32)(b - 3) << 16 : 0u), xy(x, y));
  	if (xrc_tool_env("XRC_TRACE_INPUT")) fprintf(stderr, "xrc: input: mouse button %d %s -> message %#x to window %08x at %d,%d\n", b, down ? "down" : "up", msg[b] + (down ? 0u : 1u), h, x, y);
 diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
---- a/runtime/vk_d3d9.c	2026-12-07 15:34:54.182729255 +0200
-+++ b/runtime/vk_d3d9.c	2026-12-07 15:34:54.201460021 +0200
+--- a/runtime/vk_d3d9.c	2026-12-07 16:36:13.324254118 +0200
++++ b/runtime/vk_d3d9.c	2026-12-07 16:35:19.027429038 +0200
 @@ -49,6 +49,7 @@
  #include <stdio.h>
  #include "xrc_env.h" /* (the environment: xrc_getenv / xrc_setenv) */
@@ -227,22 +231,26 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  			xrc_input_button(ev.b[16], ev.type == 0x401);
  			xrc_user32_mouse_button(ev.b[16], ev.type == 0x401);
  			break;
-@@ -5396,6 +5406,10 @@
+@@ -5422,6 +5432,14 @@
  #endif
  static void begin_frame(void) {
  #ifndef XRC_NO_TOOLS
 +	game_key_script();
-+
++	{ /* XRC_MENU_CLICK=x,y (tools: one left click on the page at that point, then done) */
++		static const char *e; static int read, done;
++		if (!read) { e = xrc_tool_env("XRC_MENU_CLICK"); read = 1; }
++		if (e && !done && xrc_menu_is_open() && xrc_menu_mouse_ready()) { int x, y; if (sscanf(e, "%d,%d", &x, &y) == 2) { xrc_menu_mouse(1, (float)x, (float)y, (int)swap_ext.width, (int)swap_ext.height); done = 1; } }
++	}
 +#endif
 +#ifndef XRC_NO_TOOLS
  	menu_script();
  #endif
  	vk_env_poll();
-@@ -6412,13 +6426,14 @@
+@@ -6438,13 +6456,15 @@
  /* the in-game menu (xrc_menu.c) in the middle of the picture, over everything: its debug font, 9 x 9 cells -- a line a
   * row; the box as wide as XRC_MENU_W - 4 letters always (the values change: it does not move); on Android bigger, for
   * fingers (a 150th of the height a pixel), the rows that fit scrolled */
-+static int menu_theme_drawn; /* (the game's own look drew it this frame: not the box) */
++static int menu_theme = -1; /* (the options page's look: 1 the game's own, 0 the box -- no sheets, or the back buffer cannot take the page) */
  static void draw_menu(VkImage img) {
  	static XrcMenuLine ml[64];
  	static char pad0[XRC_MENU_W + 8];
@@ -250,23 +258,23 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  	u32 colors[64];
  	int n, k, scale, max, W = (int)swap_ext.width, H = (int)swap_ext.height, cols = XRC_MENU_W - 4, bw, bh, x0, y0;
 -	if (!xrc_menu_is_open() || !ft_fmt_ok() || W < 64 || H < 64) return;
-+	if (!xrc_menu_is_open() || !ft_fmt_ok() || W < 64 || H < 64 || menu_theme_drawn) return;
++	if (menu_theme < 0) menu_theme = xrc_theme_ready();
++	if (menu_theme || !xrc_menu_is_open() || !ft_fmt_ok() || W < 64 || H < 64) return; /* (the page's look is the game's: the box is never the first frame of it, whichever thread opened the menu between the two draws) */
  #ifdef __ANDROID__
  	scale = H / 150;
  #else
-@@ -6452,9 +6467,84 @@
+@@ -6478,9 +6498,82 @@
  	xrc_menu_geom(x0, y0, bw, 9 * scale, y0 + 2 * scale, W, H);
  }
  
 +/* the options page in the game's own look (xrc_theme.c: its Settings screen's font, bands and hand), into the back
 + * buffer before the HDR pass -- as the game's own UI is -- so HDR and the SDR picture treat it alike, and XRC_SHOT shows
 + * it. Painted and uploaded once per change (xrc_menu_version), blended over the picture by blit_draw (prog 3:
-+ * premultiplied alpha). 1: it drew (the plain box then keeps out); 0: not this frame -- closed, or no game sheets */
++ * premultiplied alpha). 1: it drew; 0: not this frame -- closed, or no game sheets (menu_theme 0: the plain box then draws) */
 +static Res *menu_img;
 +static unsigned *menu_px;
 +static u32 menu_w, menu_h;
 +static unsigned menu_painted;
-+static int menu_theme = -1;
 +static int menu_page(Res *bb) {
 +	XrcMenuPage pg;
 +	VkImageBlit b;
@@ -330,7 +338,6 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
 +		menu_theme = 0;
 +		return 0;
 +	}
-+	menu_theme_drawn = 1;
 +	return 1;
 +}
 +
@@ -341,19 +348,18 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  	/* the picture stretched by one pixel more to the right and down (within the window): some systems showed a 1-pixel
  	 * line of blue or white along the window's right edge -- a column of the swapchain image the picture did not
  	 * cover. XRC_PRESENT_BLEED=0: exactly the rectangle, as before */
-@@ -6776,6 +6866,8 @@
+@@ -6802,6 +6895,7 @@
  	}
  	hud_rt = hud_next; hud_next = 0; /* (FXAA: what next frame's HUD is drawn into -- see fxaa_copy) */
  	clears_flush(bb);
-+	menu_theme_drawn = 0;
 +	if (bb) menu_page(bb); /* (the options page in the game's own look, in the picture -- the box draws later when it is not) */
  #ifdef __ANDROID__
  	touch_overlay(bb);
  #endif
 diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
---- a/runtime/xrc_menu.c	2026-12-07 15:34:54.179729115 +0200
-+++ b/runtime/xrc_menu.c	2026-12-07 15:34:54.199107877 +0200
-@@ -108,6 +108,7 @@
+--- a/runtime/xrc_menu.c	2026-12-07 16:35:24.504364336 +0200
++++ b/runtime/xrc_menu.c	2026-12-07 16:35:19.029466643 +0200
+@@ -109,6 +109,7 @@
  
  static pthread_mutex_t mlock = PTHREAD_MUTEX_INITIALIZER;
  static volatile int m_open;
@@ -361,7 +367,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  static int m_sel = -1, m_first, m_rows = 1, m_src; /* (m_src: what was used last -- 0 keys, 1 a controller, 2 touch) */
  static unsigned m_ver;
  static char *m_start[NITEMS]; /* (MF_NEXT: the value the game started with -- '*' while it differs) */
-@@ -288,6 +289,12 @@
+@@ -289,6 +290,12 @@
  	free(out);
  }
  
@@ -374,7 +380,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  /* ---------------------------------------------------------------------------------------- changes */
  static void change(int i, int d) { /* (d: -1 / +1; mlock held) */
  	MItem *it = &items[i];
-@@ -321,7 +328,7 @@
+@@ -322,7 +329,7 @@
  		__atomic_fetch_or(&xrc_boost_press, 1u << it->nv, __ATOMIC_SEQ_CST);
  		return;
  	} else if (it->kind == MI_CLOSE) {
@@ -383,7 +389,31 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  		return;
  	} else if (it->kind == MI_QUIT) {
  		m_quit = d < 0 ? 0 : m_quit ? 2 : 1; /* (left: not asked) */
-@@ -349,10 +356,12 @@
+@@ -340,6 +347,23 @@
+ 		if (selectable(i)) { m_sel = i; return; }
+ 	}
+ }
++/* the first row of the previous / next section (the page's cards: Page Up / Down) */
++static void section_jump(int d) {
++	int i, k;
++	m_quit = 0;
++	i = m_sel;
++	for (k = 0; k < NITEMS; k++) { /* (to the head of this section first, then on by d) */
++		if (i < 0 || i >= NITEMS) break;
++		if (items[i].kind == MI_HEAD && visible(&items[i])) break;
++		i--;
++	}
++	if (i < 0) i = 0;
++	if (d < 0 && m_sel != i + 1 && selectable(i + 1)) { m_sel = i + 1; return; } /* (Page Up from inside a section: its first row) */
++	for (k = 0; k < NITEMS; k++) {
++		i = (i + (d < 0 ? -1 : 1) + NITEMS) % NITEMS;
++		if (items[i].kind == MI_HEAD && visible(&items[i]) && selectable(i + 1)) { m_sel = i + 1; return; }
++	}
++}
+ static void fix_sel(void) {
+ 	if (!selectable(m_sel)) { m_sel = -1; move(1); }
+ }
+@@ -350,10 +374,12 @@
  	xrc_exit_now(0);
  }
  int xrc_menu_is_open(void) { return __atomic_load_n(&m_open, __ATOMIC_ACQUIRE); }
@@ -396,7 +426,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  	m_quit = 0;
  	__atomic_store_n(&m_open, on ? 1 : 0, __ATOMIC_RELEASE);
  	m_touch.down = 0;
-@@ -369,7 +378,7 @@
+@@ -370,7 +396,7 @@
  		case XRC_MN_DOWN: move(1); break;
  		case XRC_MN_LEFT: change(m_sel, -1); break;
  		case XRC_MN_RIGHT: case XRC_MN_OK: change(m_sel, 1); break;
@@ -405,7 +435,16 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  		}
  	}
  	m_ver++;
-@@ -406,7 +415,7 @@
+@@ -400,14 +426,14 @@
+ 	} else switch (sc) {
+ 	case 82: move(-1); break;
+ 	case 81: move(1); break;
+-	case 75: for (k = 0; k < m_rows - 1; k++) { move(-1); } break;
+-	case 78: for (k = 0; k < m_rows - 1; k++) { move(1); } break;
++	case 75: section_jump(-1); break;
++	case 78: section_jump(1); break;
+ 	case 74: m_sel = -1; move(1); break;
+ 	case 77: m_sel = 0; move(-1); break;
  	case 80: change(m_sel, -1); break;
  	case 79: change(m_sel, 1); break;
  	case 40: case 88: case 44: if (!repeat) change(m_sel, 1); break;
@@ -414,7 +453,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  	}
  	m_ver++;
  	pthread_mutex_unlock(&mlock);
-@@ -478,8 +487,156 @@
+@@ -479,8 +505,219 @@
  	pthread_mutex_unlock(&mlock);
  	return n;
  }
@@ -458,14 +497,54 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 +	for (k = 0; k < sizeof t / sizeof t[0]; k++) if (strstr(l, t[k].s)) return t[k].ic;
 +	return XRC_IC_MONITOR;
 +}
-+/* the page xrc_theme.c draws: the rows in sight as words and values (the plain box's lines, split) */
++/* what a row does, one sentence for the page's help bar (by the label's word, as icon_of) */
++static const char *help_of(const char *l) {
++	static const struct { const char *s, *t; } t[] = {
++		{"FULLSCREEN", "Fullscreen or a window. F11 switches it too."},
++		{"STRETCH", "Fill the whole window and ignore the aspect ratio: no black bars."},
++		{"MINIMAP", "The minimap as a circle or an oval."},
++		{"HUD LAYOUT", "Ultrawide and 16:10: the minimap at the screen's corner, or in its 16:9 place."},
++		{"HDR PEAK", "The brightest highlight in nits. Set it to your display's peak."},
++		{"HDR PAPER", "How bright the game's white is in HDR, in nits."},
++		{"HDR", "HDR output on an HDR display. Takes effect at the next start."},
++		{"FRAME RATE", "The frame cap. VSYNC follows your display's refresh rate."},
++		{"FIELD OF VIEW", "Widens or narrows every 3D camera. 100% is the game's own."},
++		{"ANTI-ALIASING", "FXAA, TAA, FSR, DLSS or MSAA. FSR and DLSS apply at the next start."},
++		{"ANISOTROPIC", "Sharper textures at steep angles."},
++		{"EFFECTS RESOLUTION", "Half draws fire and glows at half size for speed. Full is native."},
++		{"SHADOWS", "Shadow maps on or off."},
++		{"SOUND EFFECTS", "Effects, footsteps, ambience and menu sounds. 100% is the game's own."},
++		{"SOUND", "All game audio on or off."},
++		{"MUSIC", "Music volume. 100% is the game's own mix."},
++		{"VOICES", "Character voice volume. 100% is the game's own."},
++		{"MOUSE", "Mouse look speed. 100% is the game's own."},
++		{"VIBRATION", "Controller rumble on or off."},
++		{"GAMEPAD", "Look for controllers all the time, or only when the game first asks."},
++		{"CUTSCENE BLUR", "Off keeps cutscenes sharp by skipping their depth-of-field blur."},
++		{"COLORS", "Corrected fixes crushed blacks and blown highlights. Original is retail."},
++		{"BRIGHTNESS", "Cutscene video brightness. 100% leaves it as it is."},
++		{"CONTRAST", "Cutscene video contrast. 100% leaves it as it is."},
++		{"SATURATION", "Cutscene colour strength. 100% leaves it as it is."},
++		{"SPEED", "Game speed from 1x to 8x. It starts at 1x each time."},
++		{"INVINCIBLE", "The party takes no damage."},
++		{"GIL", "Gil held at 999,999,999."},
++		{"ONE-HIT", "Enemies fall in a single hit."},
++		{"MAX CP", "CP held at 999,999."},
++		{"CLOSE", "Close this page. Your changes are already saved."},
++		{"QUIT", "Quit the game. Press again to confirm."}
++	};
++	unsigned k;
++	for (k = 0; k < sizeof t / sizeof t[0]; k++) if (strstr(l, t[k].s)) return t[k].t;
++	return "";
++}
++/* the page xrc_theme.c draws: the rows as words and values (the plain box's lines, split) */
 +static void page_row(int i, XrcMenuRow *r, int sel) {
 +	const MItem *it = &items[i];
 +	char v[40];
 +	r->item = (short)i;
 +	r->pending = (unsigned char)pending(i);
-+	r->bar = 0;
-+	r->icon = (unsigned char)icon_of(it->label);
++	r->bar = 0; r->vtype = XRC_VT_TEXT; r->on = 0; r->frac = 0;
++	r->icon = (unsigned char)icon_of(it->label ? it->label : "");
 +	r->kind = sel ? XRC_MR_SEL : XRC_MR_ITEM;
 +	v[0] = 0;
 +	switch (it->kind) {
@@ -477,6 +556,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 +		snprintf(r->label, sizeof r->label, "%s", it->label);
 +		snprintf(r->value, sizeof r->value, "%d.%02dX", s / 100, s % 100);
 +		r->bar = (unsigned char)((s - 100) / 25 < 0 ? 0 : (s - 100) / 25 > 28 ? 28 : (s - 100) / 25);
++		r->vtype = XRC_VT_SLIDER; r->frac = (short)((s - 100) * 1000 / 700);
 +		return;
 +	}
 +	case MI_BOOST: { /* (its line in the boosters' note: "+F2 INVINCIBLE ON" -- the label, the state) */
@@ -488,37 +568,40 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 +		snprintf(r->label, sizeof r->label, "%s", t);
 +		if ((sp = strrchr(r->label, ' '))) { snprintf(r->value, sizeof r->value, "%s", sp + 1); *sp = 0; }
 +		r->icon = (unsigned char)icon_of(r->label);
++		if (!strcmp(r->value, "ON") || !strcmp(r->value, "OFF")) { r->vtype = XRC_VT_TOGGLE; r->on = r->value[1] == 'N'; }
 +		return;
 +	}
-+	case MI_CHOICE: snprintf(v, sizeof v, "%s", it->names[choice_index(it)]); break;
-+	case MI_NUM: snprintf(v, sizeof v, "%d%s", num_value(it), strstr(it->label, "NITS") ? "" : "%"); break;
-+	case MI_AA: snprintf(v, sizeof v, "%s", aa_names[aa_mode()]); break;
++	case MI_CHOICE:
++		snprintf(v, sizeof v, "%s", it->names[choice_index(it)]);
++		if (it->names == n_offon || it->names == n_onoff) { r->vtype = XRC_VT_TOGGLE; r->on = v[1] == 'N'; } else r->vtype = XRC_VT_CHOICE;
++		break;
++	case MI_NUM:
++		snprintf(v, sizeof v, "%d%s", num_value(it), strstr(it->label, "NITS") ? "" : "%");
++		r->vtype = XRC_VT_SLIDER; r->frac = (short)((num_value(it) - it->lo) * 1000 / (it->hi - it->lo));
++		break;
++	case MI_AA: snprintf(v, sizeof v, "%s", aa_names[aa_mode()]); r->vtype = XRC_VT_CHOICE; break;
 +	}
 +	snprintf(r->label, sizeof r->label, "%s", it->label);
 +	snprintf(r->value, sizeof r->value, "%s", v);
 +}
 +int xrc_menu_page(XrcMenuPage *p) {
-+	int vis[NITEMS], nvis = 0, i, k, at = -1, rows;
++	int vis[NITEMS], nvis = 0, i, k;
 +	if (!xrc_menu_is_open()) return 0;
 +	pthread_mutex_lock(&mlock);
 +	fix_sel();
-+	for (i = 0; i < NITEMS; i++) if (visible(&items[i])) { if (i == m_sel) at = nvis; vis[nvis++] = i; }
-+	rows = XRC_MENU_PAGE_ROWS;
-+	if (rows > nvis) rows = nvis;
-+	if (at < m_first) m_first = at;
-+	if (at >= m_first + rows) m_first = at - rows + 1;
-+	if (at > 0 && items[vis[at - 1]].kind == MI_HEAD && at - 1 < m_first) m_first = at - 1;
-+	if (m_first > nvis - rows) m_first = nvis - rows;
-+	if (m_first < 0) m_first = 0;
-+	p->n = 0; p->sel = -1; p->more_above = m_first > 0; p->more_below = m_first + rows < nvis;
-+	p->section[0] = 0;
++	for (i = 0; i < NITEMS; i++) if (visible(&items[i])) vis[nvis++] = i;
++	if (nvis > XRC_MENU_PAGE_ROWS) nvis = XRC_MENU_PAGE_ROWS;
++	p->n = 0; p->sel = -1; p->help[0] = 0;
 +	p->opaque = (unsigned char)__atomic_load_n(&m_settings_up, __ATOMIC_ACQUIRE); /* (the game's own Settings screen behind: covered) */
 +	snprintf(p->hint, sizeof p->hint, "%s", m_src == 3 ? "CLICK: CHANGE   RIGHT-CLICK: BACK" : m_src == 2 ? "TAP: CHANGE   DRAG: SCROLL" : m_src == 1 ? "A: CHANGE   B: CLOSE" : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE");
-+	for (k = 0; k < nvis && k <= (at < 0 ? 0 : at); k++) if (items[vis[k]].kind == MI_HEAD) snprintf(p->section, sizeof p->section, "%s", items[vis[k]].label);
-+	for (k = m_first; k < m_first + rows; k++, p->n++) {
++	for (k = 0; k < nvis; k++, p->n++) {
 +		page_row(vis[k], &p->row[p->n], vis[k] == m_sel);
 +		m_line_item[p->n] = vis[k];
-+		if (vis[k] == m_sel) p->sel = p->n;
++		if (vis[k] == m_sel) {
++			const char *l = items[vis[k]].label ? items[vis[k]].label : p->row[p->n].label;
++			p->sel = p->n;
++			snprintf(p->help, sizeof p->help, "%s", help_of(l));
++		}
 +	}
 +	m_nlines = p->n;
 +	pthread_mutex_unlock(&mlock);
@@ -526,34 +609,53 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 +}
 +/* ---- the mouse ---- */
 +static int m_ms_n, m_ms_w, m_ms_h;
-+static int m_ms_top[XRC_MENU_PAGE_ROWS], m_ms_bot[XRC_MENU_PAGE_ROWS];
-+static short m_ms_item[XRC_MENU_PAGE_ROWS];
++static XrcMenuHit m_ms_hit[XRC_MENU_PAGE_ROWS];
 +int xrc_menu_mouse_ready(void) { return m_ms_n > 0; }
-+void xrc_menu_mouse_geom(int surf_w, int surf_h, int n, const int *top, const int *bot, const short *item) {
++void xrc_menu_mouse_geom(int surf_w, int surf_h, int n, const XrcMenuHit *hit) {
 +	int k;
 +	pthread_mutex_lock(&mlock);
 +	if (n > XRC_MENU_PAGE_ROWS) n = XRC_MENU_PAGE_ROWS;
 +	m_ms_n = n; m_ms_w = surf_w; m_ms_h = surf_h;
-+	for (k = 0; k < n; k++) { m_ms_top[k] = top[k]; m_ms_bot[k] = bot[k]; m_ms_item[k] = item[k]; }
++	for (k = 0; k < n; k++) m_ms_hit[k] = hit[k];
 +	pthread_mutex_unlock(&mlock);
 +}
++/* a click on a number's slider: the value at that place (the nearest step), written as change() does */
++static void set_num_at(int i, float t) {
++	MItem *it = &items[i];
++	char b[16];
++	int v;
++	if (t < 0) t = 0;
++	if (t > 1) t = 1;
++	v = it->lo + (int)((float)(it->hi - it->lo) * t / (float)it->step + 0.5f) * it->step;
++	if (v < it->lo) v = it->lo;
++	if (v > it->hi) v = it->hi;
++	snprintf(b, sizeof b, "%d", v);
++	xrc_setenv(it->key, b, 1);
++	save_key(it->key);
++	xrc_log("xrc: menu: %s %d (%s)\n", it->label, v, it->key);
++	cfg_write();
++}
 +void xrc_menu_mouse(int phase, float x, float y, int cw, int ch) {
-+	int n, k, row = -1, item = -1, quit = 0;
++	int n, k, hit = -1, item = -1, quit = 0;
++	float sx = 0, sy = 0;
 +	if (!xrc_menu_is_open()) return;
  	pthread_mutex_lock(&mlock);
 +	m_src = 3;
 +	n = m_ms_n;
 +	if (n > 0 && cw > 0 && ch > 0) {
-+		float sx = x * (float)m_ms_w / (float)cw, sy = y * (float)m_ms_h / (float)ch;
-+		for (k = 0; k < n; k++) if (sy >= (float)m_ms_top[k] && sy < (float)m_ms_bot[k]) { row = k; break; }
-+		if (row >= 0) item = m_ms_item[row];
++		sx = x * (float)m_ms_w / (float)cw; sy = y * (float)m_ms_h / (float)ch;
++		for (k = 0; k < n; k++) if (sy >= (float)m_ms_hit[k].y0 && sy < (float)m_ms_hit[k].y1 && sx >= (float)m_ms_hit[k].x0 && sx < (float)m_ms_hit[k].x1) { hit = k; break; }
++		if (hit >= 0) item = m_ms_hit[hit].item;
 +	}
 +	if (n > 0) { /* (the theme's page: the row under the pointer) */
 +		if (item >= 0 && selectable(item)) {
 +			if (phase == 0) { if (m_sel != item) { m_sel = item; m_ver++; } }
 +			else {
-+				if (m_sel != item) m_sel = item;
-+				change(item, phase == 2 ? -1 : 1);
++				const XrcMenuHit *h = &m_ms_hit[hit];
++				int in_ctl = sx >= (float)h->cx0 && sx < (float)h->cx1;
++				m_sel = item;
++				if (phase == 1 && items[item].kind == MI_NUM && in_ctl && h->cx1 > h->cx0) set_num_at(item, (sx - (float)h->cx0) / (float)(h->cx1 - h->cx0));
++				else change(item, phase == 2 || (in_ctl && items[item].kind == MI_CHOICE && sx < (float)(h->cx0 + h->cx1) * 0.5f) ? -1 : 1);
 +				m_ver++; /* (the value and the row: painted again) */
 +				quit = m_quit == 2;
 +			}
@@ -573,9 +675,9 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  	pthread_mutex_unlock(&mlock);
  }
 diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
---- a/runtime/xrc_menu.h	2026-12-07 15:34:54.181729208 +0200
-+++ b/runtime/xrc_menu.h	2026-12-07 15:34:54.182729255 +0200
-@@ -13,9 +13,40 @@
+--- a/runtime/xrc_menu.h	2026-12-07 16:35:24.504644204 +0200
++++ b/runtime/xrc_menu.h	2026-12-07 16:35:19.030856306 +0200
+@@ -13,9 +13,44 @@
  enum { XRC_ML_TITLE, XRC_ML_HEAD, XRC_ML_ITEM, XRC_ML_SEL, XRC_ML_ON, XRC_ML_OFF, XRC_ML_HINT, XRC_ML_SEL_ON };
  typedef struct { char text[XRC_MENU_W]; unsigned char kind; } XrcMenuLine;
  
@@ -592,16 +694,20 @@ diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
 +	XRC_IC_BOLT, XRC_IC_SHIELD, XRC_IC_COIN, XRC_IC_SWORD, XRC_IC_STAR,                         /* boosters */
 +	XRC_IC_X, XRC_IC_POWER                                                                        /* actions */
 +};
++/* how a row's value is drawn: words, an ON / OFF switch, a slider, a choice between words */
++enum { XRC_VT_TEXT, XRC_VT_TOGGLE, XRC_VT_SLIDER, XRC_VT_CHOICE };
 +typedef struct {
 +	char label[40];  /* (the row's word: "FIELD OF VIEW", "F2 INVINCIBLE") */
 +	char value[40];  /* (its right column: "100%", "ON", "2.50X"; empty for a section's or CLOSE's) */
 +	unsigned char kind, pending, bar, icon; /* (kind: XRC_MR_*; pending: at the next start; bar: the Boosters' speed 0..28, 0 none; icon: XRC_IC_*) */
++	unsigned char vtype, on; /* (vtype: XRC_VT_*; on: a switch's state) */
++	short frac;      /* (a slider's place, 0..1000) */
 +	short item;      /* (its entry in xrc_menu.c's items -- -1 for a section's) */
 +} XrcMenuRow;
 +typedef struct {
 +	XrcMenuRow row[XRC_MENU_PAGE_ROWS];
-+	int n, sel, more_above, more_below; /* (sel: the chosen row's index, -1 none) */
-+	char section[40];                   /* (the chosen row's section: "GRAPHICS") */
++	int n, sel;                         /* (sel: the chosen row's index, -1 none) */
++	char help[100];                     /* (what the chosen row does, one sentence) */
 +	unsigned char opaque;               /* (over the game's own Settings screen: the background is black, not the dimmed picture) */
 +	char hint[72];                      /* (the footer's keys: what the last input used) */
 +} XrcMenuPage;
@@ -618,14 +724,17 @@ diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
  int xrc_menu_key(int scancode, int down, int repeat);
  /* a controller's (Android: xrc_android.c) -- one step each */
  enum { XRC_MN_UP, XRC_MN_DOWN, XRC_MN_LEFT, XRC_MN_RIGHT, XRC_MN_OK, XRC_MN_BACK };
-@@ -27,6 +58,13 @@
+@@ -27,6 +62,16 @@
  void xrc_menu_geom(int x0, int y0, int w, int line_h, int top, int surf_w, int surf_h);
  /* a finger (Android): phase 0 down, 1 moved, 2 up; x, y in a cw x ch window -- 1: the menu's (it is open) */
  int xrc_menu_touch(int phase, float x, float y, int cw, int ch);
-+/* the mouse: the rows as drawn (the theme's, in the surface's pixels: top/bottom, the item, -1 a section's) */
-+void xrc_menu_mouse_geom(int surf_w, int surf_h, int n, const int *top, const int *bot, const short *item);
-+/* a mouse event: phase 0 moved, 1 left button, 2 right -- x, y in a cw x ch window (a move picks the row, a left click
-+ * changes it, a right click back, and one outside the rows closes) */
++/* the mouse: where the theme drew each row (the surface's pixels: its box, its control's span -- a slider's track, a
++ * switch, a choice's pill -- and the item; sections are not in it) */
++typedef struct { int x0, x1, y0, y1, cx0, cx1; short item; } XrcMenuHit;
++void xrc_menu_mouse_geom(int surf_w, int surf_h, int n, const XrcMenuHit *hit);
++/* a mouse event: phase 0 moved, 1 left button, 2 right -- x, y in a cw x ch window (a move picks the row; a left click
++ * on a slider's track sets it there, on a choice's left half steps it back, anywhere else forward; a right click steps
++ * back, and one outside the rows closes) */
 +void xrc_menu_mouse(int phase, float x, float y, int cw, int ch);
 +/* 1: the theme has drawn the page at least once (its rows are known: a click can be placed) */
 +int xrc_menu_mouse_ready(void);
@@ -634,8 +743,8 @@ diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
  
 diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 --- a/runtime/xrc_theme.c	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.c	2026-12-07 15:34:54.187729489 +0200
-@@ -0,0 +1,630 @@
++++ b/runtime/xrc_theme.c	2026-12-07 16:35:19.032116596 +0200
+@@ -0,0 +1,788 @@
 +/* xrc_theme.c -- the in-game options page in the game's own look: FINAL FANTASY XIII-2's Settings screen.
 + *
 + * The rows, the values and the keys are xrc_menu.c's (the launcher's Game Options, live); this file is the drawing:
@@ -671,13 +780,14 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	int y0, y1;
 +	unsigned *px;      /* (the decoded band: w x (y1-y0), RGBA white on black -- the black is no ink) */
 +	int w, ok;
++	float track;       /* (the advance's share kept: the body font is set a little tighter than the sheet's own) */
 +} TFont;
 +
 +static TFont f18, f28;
++static unsigned *bd_px; /* (the backdrop's cache, below) */
++static int bd_opaque = -1;
 +static int theme_state = -1;  /* (-1: not looked for; 0: not there or failed; 1: ready) */
 +static int theme_said;
-+static unsigned *cur_px;      /* (the cursor: the sheet's two halves joined, 234 x 128) */
-+static int cur_ok;
 +
 +/* ---- DDS ---- */
 +static unsigned dw(const unsigned char *b, int o) { return (unsigned)b[o] | (unsigned)b[o + 1] << 8 | (unsigned)b[o + 2] << 16 | (unsigned)b[o + 3] << 24; }
@@ -768,39 +878,13 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	f->ok = 1;
 +	return 1;
 +}
-+/* the pointing hand: the sheet's two halves (the fist at 0..122, the fingertip at 144..256) joined -- the game draws
-+ * them as one 256x128 hand, the seam two pixels of the sheet's own */
-+static int cursor_load(const char *path) {
-+	FILE *fp;
-+	long sz;
-+	unsigned char *b, *o;
-+	unsigned w, h, x, y, rm, gm, bm, am;
-+	if (!(fp = fopen(path, "rb"))) return 0;
-+	fseek(fp, 0, SEEK_END); sz = ftell(fp); fseek(fp, 0, SEEK_SET);
-+	if (sz < 128 || !(b = (unsigned char *)malloc((size_t)sz))) { fclose(fp); return 0; }
-+	if (fread(b, 1, (size_t)sz, fp) != (size_t)sz) { fclose(fp); free(b); return 0; }
-+	fclose(fp);
-+	w = dw(b, 16); h = dw(b, 12); rm = dw(b, 92); gm = dw(b, 96); bm = dw(b, 100); am = dw(b, 104);
-+	if (dw(b, 0) != 0x20534444u || w != 256 || h != 256 || !(dw(b, 80) & 0x40) || dw(b, 88) != 32) { free(b); return 0; }
-+	if (!(cur_px = (unsigned *)calloc((size_t)234 * 128, 4))) { free(b); return 0; }
-+	o = (unsigned char *)cur_px;
-+	for (y = 0; y < 128; y++) for (x = 0; x < 234; x++) {
-+		unsigned sx = x < 122 ? x : x + 22;
-+		unsigned char px[4];
-+		mask_px(b + 128 + ((size_t)y * w + sx) * 4, rm, gm, bm, am, px);
-+		o[((size_t)y * 234 + x) * 4 + 0] = px[0]; o[((size_t)y * 234 + x) * 4 + 1] = px[1]; o[((size_t)y * 234 + x) * 4 + 2] = px[2]; o[((size_t)y * 234 + x) * 4 + 3] = px[3];
-+	}
-+	free(b);
-+	cur_ok = 1;
-+	return 1;
-+}
-+
 +/* ---- pixels ---- */
 +static void blend(unsigned *px, int w, int h, int x, int y, unsigned r, unsigned g, unsigned b, unsigned a) {
 +	unsigned *d, v;
 +	if (x < 0 || y < 0 || x >= w || y >= h || !a) return;
 +	if (a > 255) a = 255;
 +	d = &px[(size_t)y * w + x];
++	if (a == 255) { *d = (r & 255) | (g & 255) << 8 | (b & 255) << 16 | 0xff000000u; return; }
 +	v = *d;
 +	{
 +		unsigned dr = v & 255, dg = v >> 8 & 255, db = v >> 16 & 255, da = v >> 24;
@@ -862,7 +946,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +				if (shadow) blend(px, w, h, X + i + (int)(0.5f * s + 0.5f), Y + j + (int)(1.0f * s + 0.5f), 0, 0, 0, cov * 200 / 255);
 +				blend(px, w, h, X + i, Y + j, r, g, b, cov);
 +			}
-+			pen += gl->adv * s / 4.0f;
++			pen += gl->adv * s / 4.0f * f->track;
 +		}
 +	}
 +}
@@ -870,7 +954,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	float w = 0;
 +	for (; *str; str++) {
 +		const TGlyph *gl = glyph_of(f, (unsigned char)*str);
-+		w += gl ? gl->adv * s / 4.0f : 5.5f * s;
++		w += gl ? gl->adv * s / 4.0f * f->track : 5.5f * s;
 +	}
 +	return w;
 +}
@@ -880,27 +964,6 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +static void text_center(const TFont *f, unsigned *px, int w, int h, float cx, float ybase, float s, const char *str, unsigned r, unsigned g, unsigned b, int shadow) {
 +	text(f, px, w, h, cx - text_w(f, s, str) * 0.5f, ybase, s, str, r, g, b, shadow);
 +}
-+/* the hand, its sheet's 234x128 pixels at design x, y, 58 x 32 */
-+static void cursor_draw(unsigned *px, int w, int h, float x, float y, float s) {
-+	int dw_ = (int)(58 * s + 0.5f), dh = (int)(32 * s + 0.5f), i, j, X = (int)(x + 0.5f), Y = (int)(y + 0.5f);
-+	if (!cur_ok || dw_ < 1 || dh < 1) return;
-+	for (j = 0; j < dh; j++) for (i = 0; i < dw_; i++) {
-+		float sx = i * 234.0f / dw_, sy = j * 128.0f / dh;
-+		int x0 = (int)sx, y0 = (int)sy, x1 = (int)(sx + 234.0f / dw_ + 0.999f), y1 = (int)(sy + 128.0f / dh + 0.999f), xx, yy;
-+		unsigned rs = 0, gs = 0, bs = 0, as = 0, n = 0;
-+		if (x1 <= x0) x1 = x0 + 1;
-+		if (y1 <= y0) y1 = y0 + 1;
-+		for (yy = y0; yy < y1; yy++) for (xx = x0; xx < x1; xx++) {
-+			unsigned v = cur_px[(size_t)(yy < 128 ? yy : 127) * 234 + (xx < 234 ? xx : 233)];
-+			rs += v & 255; gs += v >> 8 & 255; bs += v >> 16 & 255; as += v >> 24; n++;
-+		}
-+		if (n && as) {
-+			unsigned a = as / n;
-+			blend(px, w, h, X + i, Y + j, (rs / n) * a / 255, (gs / n) * a / 255, (bs / n) * a / 255, a);
-+		}
-+	}
-+}
-+
 +/* ---- the icons: a rounded tile in its section's colour, a white glyph inside (a 2x2 sample a pixel: sharp at 4K) ---- */
 +static const unsigned char sec_rgb[7][3] = {
 +	{62, 139, 255}, {166, 107, 255}, {47, 191, 143}, {233, 162, 59}, {34, 184, 216}, {232, 84, 84}, {154, 160, 168}
@@ -1130,30 +1193,6 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +		break;
 +	}
 +}
-+/* ---- the page ---- */
-+/* a row's band: the game's light line at its top, a grey-to-black gradient on the left, black on the right, the slanted
-+ * edge between them (scaled with the row's height) */
-+static void band(unsigned *px, int w, int h, float top, float row_h, float s, float x0, int sel) {
-+	int y, x;
-+	float right = x0 + 680.0f * s;
-+	int H = (int)(row_h * s + 0.5f), T = (int)(top * s + 0.5f);
-+	float base = sel ? 206.0f : 194.0f;
-+	for (y = 0; y < H; y++) {
-+		float d = (float)y / s;
-+		int g = (int)(base - d * (base / row_h));
-+		int R = (int)(right - d * (24.0f / 28.0f) * s + 0.5f);
-+		if (g < 0) g = 0;
-+		for (x = 0; x < w; x++) {
-+			if (x < R) blend(px, w, h, x, T + y, g, g, g, 255);
-+			else blend(px, w, h, x, T + y, 0, 0, 0, 255);
-+		}
-+	}
-+	for (x = 0; x < w; x++) {
-+		blend(px, w, h, x, T, sel ? 255 : 208, sel ? 255 : 208, sel ? 255 : 208, 255);
-+		blend(px, w, h, x, T + 1, sel ? 220 : 190, sel ? 220 : 190, sel ? 220 : 190, 255);
-+	}
-+}
-+
 +int xrc_theme_ready(void) {
 +	const char *hd = xrc_getenv("XRC_HD_DIR"), *st = xrc_getenv("XRC_MENU_STYLE");
 +	char p[1200];
@@ -1161,14 +1200,12 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	theme_state = 0;
 +	if (st && !strcmp(st, "plain")) return 0;
 +	if (!hd || !*hd) return 0;
-+	f18.g = g18; f18.base = BASE18; f18.size = 18;
-+	f28.g = g28; f28.base = BASE28; f28.size = 28;
++	f18.g = g18; f18.base = BASE18; f18.size = 18; f18.track = 0.9f;
++	f28.g = g28; f28.base = BASE28; f28.size = 28; f28.track = 1.0f;
 +	snprintf(p, sizeof p, "%s/hd_textures/gui_resident/wfnt18.dds", hd);
 +	if (!font_load(&f18, p, 2200, 2320)) { if (!theme_said++) xrc_log("xrc: menu: no %s: the plain box\n", p); return 0; }
 +	snprintf(p, sizeof p, "%s/hd_textures/gui_resident/wfnt28.dds", hd);
 +	if (!font_load(&f28, p, 4890, 5020)) { if (!theme_said++) xrc_log("xrc: menu: no %s: the plain box\n", p); xrc_theme_free(); return 0; }
-+	snprintf(p, sizeof p, "%s/hd_textures/gui_resident/cursor001.dds", hd);
-+	cursor_load(p);
 +	theme_state = 1;
 +	xrc_log("xrc: menu: the game's Settings look (%s)\n", hd);
 +	return 1;
@@ -1176,99 +1213,329 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +void xrc_theme_free(void) {
 +	free(f18.px); f18.px = 0; f18.ok = 0;
 +	free(f28.px); f28.px = 0; f28.ok = 0;
-+	free(cur_px); cur_px = 0; cur_ok = 0;
++	free(bd_px); bd_px = 0; bd_opaque = -1;
 +	theme_state = -1;
 +}
-+/* the page: the whole list in sight -- a row's height from how many there are (28 design px at most, 12 at least, the
-+ * text with it), the game's Settings blocks above and below it */
-+void xrc_theme_paint(unsigned *px, int w, int h, const XrcMenuPage *p) {
-+	static int mtop[XRC_MENU_PAGE_ROWS], mbot[XRC_MENU_PAGE_ROWS];
-+	static short mitem[XRC_MENU_PAGE_ROWS];
-+	float s = (float)h / 720.0f, x0;
-+	float top_y = 160.0f, bot_y = 596.0f, row_h, ts;
-+	int i, n = p->n;
-+	if (!xrc_theme_ready() || w < 64 || h < 64) return;
-+	x0 = (w - 1280.0f * s) * 0.5f;
-+	if (n > XRC_MENU_PAGE_ROWS) n = XRC_MENU_PAGE_ROWS;
-+	row_h = n > 0 ? (bot_y - top_y) / (float)n : 28.0f;
-+	if (row_h > 28.0f) row_h = 28.0f;
-+	if (row_h < 12.0f) row_h = 12.0f;
-+	ts = row_h / 28.0f;
-+	memset(px, 0, (size_t)w * h * 4);
-+	fill(px, w, h, 0, 0, w, h, 0, 0, 0, p->opaque ? 255 : 170);
-+	/* the help bar: the chosen section, as the game's option help */
-+	text(&f18, px, w, h, x0 + 140 * s, 62 * s, s, "HELP", 210, 210, 210, 1);
-+	text(&f18, px, w, h, x0 + 220 * s, 62 * s, s, p->section[0] ? p->section : "ALBARECOMP", 235, 235, 235, 1);
-+	fill(px, w, h, 0, (int)(76 * s), w, (int)(76 * s) + (s > 1 ? 2 : 1), 210, 210, 210, 150);
-+	/* the title: the game's "Settings" and its subtitle */
-+	text_center(&f28, px, w, h, w * 0.5f, 104 * s, s, "Settings", 255, 255, 255, 1);
-+	{
-+		float tw = text_w(&f18, s, "ALBARECOMP");
-+		float cx = w * 0.5f;
-+		text_center(&f18, px, w, h, cx, 132 * s, s, "ALBARECOMP", 225, 225, 225, 1);
-+		fill(px, w, h, (int)(cx - tw * 0.5f), (int)(137 * s), (int)(cx + tw * 0.5f), (int)(137 * s) + (s > 1 ? 2 : 1), 225, 225, 225, 200);
-+	}
-+	fill(px, w, h, 0, (int)(142 * s), w, (int)(142 * s) + (s > 1 ? 2 : 1), 170, 170, 170, 140);
-+	/* the columns */
-+	text(&f18, px, w, h, x0 + 145 * s, 154 * s, s * 0.72f, "OPTION", 220, 220, 220, 1);
-+	text_right(&f18, px, w, h, x0 + 1112 * s, 154 * s, s * 0.72f, "CURRENT SETTING", 220, 220, 220, 1);
-+	/* the rows (a section's: a thin line of its own) */
-+	{
-+		float ry = top_y;
-+		for (i = 0; i < n; i++) {
-+			const XrcMenuRow *r = &p->row[i];
-+			int top = (int)(ry * s + 0.5f), bot = (int)((ry + row_h) * s + 0.5f);
-+			int sel = i == p->sel;
-+			mtop[i] = top; mbot[i] = bot; mitem[i] = (short)(r->kind == XRC_MR_HEAD ? -1 : i);
-+			if (r->kind == XRC_MR_HEAD) {
-+				int x, sec = ic_sec[r->icon > 28 ? 0 : r->icon];
-+				float isz = row_h * 0.70f;
-+				fill(px, w, h, 0, top, w, bot - 1, 0, 0, 0, 255);
-+				if (isz > 17) isz = 17;
-+				if (isz < 9) isz = 9;
-+				icon_draw(px, w, h, x0 + 47 * s, (ry + row_h * 0.5f) * s, isz * s, r->icon);
-+				text(&f18, px, w, h, x0 + 145 * s, top + row_h * 0.74f * s, s * ts * 0.84f, r->label,
-+					(unsigned)((sec_rgb[sec][0] + 255 * 2) / 3), (unsigned)((sec_rgb[sec][1] + 255 * 2) / 3), (unsigned)((sec_rgb[sec][2] + 255 * 2) / 3), 1);
-+				for (x = 0; x < w; x++) blend(px, w, h, x, bot - 1, 110, 110, 110, 255);
-+				ry += row_h;
-+				continue;
-+			}
-+			band(px, w, h, ry, row_h, s, x0, sel);
-+			{
-+				float isz = row_h * 0.78f;
-+				if (isz > 20) isz = 20;
-+				if (isz < 10) isz = 10;
-+				icon_draw(px, w, h, x0 + 47 * s, (ry + row_h * 0.5f) * s, isz * s, r->icon);
-+			}
-+			if (sel) cursor_draw(px, w, h, x0 + 86 * s, (float)top + (row_h * 0.5f - 16.0f * ts) * s, s * ts); /* (its centre on the row's) */
-+			{
-+				float base = (float)top + row_h * 0.80f * s;
-+				text(&f18, px, w, h, x0 + 145 * s, base, s * ts, r->label, 255, 255, 255, 1);
-+				if (r->value[0]) text_right(&f18, px, w, h, x0 + 1112 * s, base, s * ts, r->value, 255, 255, 255, 1);
-+				if (r->pending) text(&f18, px, w, h, x0 + 1124 * s, base, s * ts, "*", 200, 220, 255, 1);
-+				if (r->bar) { /* (the Boosters' speed: seven cells, the fill by quarters, right of the value) */
-+					int k, cw = (int)(7 * s * ts), ch = (int)(4 * s * ts), bx = (int)(x0 + 1180 * s), by = (int)(top + row_h * 0.60f * s);
-+					for (k = 0; k < 7; k++) {
-+						int q = (int)r->bar - 4 * k, j;
-+						if (q < 0) q = 0;
-+						if (q > 4) q = 4;
-+						fill(px, w, h, bx + k * (cw + 2), by, bx + k * (cw + 2) + cw, by + ch, 90, 90, 90, 160);
-+						for (j = 0; j < q; j++) fill(px, w, h, bx + k * (cw + 2) + j * cw / 4, by, bx + k * (cw + 2) + (j + 1) * cw / 4, by + ch, 255, 255, 255, 220);
-+					}
-+				}
-+			}
-+			ry += row_h;
++/* ---- the page: cards, one a section, three columns, the whole list in sight ---- */
++typedef struct { unsigned *px; int w, h; float s, ox, oy; } Cv; /* (a design unit: s device pixels; the 1280 x 720 box at ox, oy) */
++#define RGB3(r, g, b) ((unsigned)(r) | (unsigned)(g) << 8 | (unsigned)(b) << 16)
++#define CR(c) ((c) & 255u)
++#define CG(c) ((c) >> 8 & 255u)
++#define CB(c) ((c) >> 16 & 255u)
++static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
++static unsigned mixc(unsigned a, unsigned b, float t) {
++	return RGB3((unsigned)(CR(a) + ((float)CR(b) - (float)CR(a)) * t + 0.5f), (unsigned)(CG(a) + ((float)CG(b) - (float)CG(a)) * t + 0.5f), (unsigned)(CB(a) + ((float)CB(b) - (float)CB(a)) * t + 0.5f));
++}
++static unsigned sec_col(int sec) { return RGB3(sec_rgb[sec][0], sec_rgb[sec][1], sec_rgb[sec][2]); }
++static int sec_of_icon(int ic) { return ic_sec[ic < 0 || ic > 29 ? 0 : ic]; }
++/* a rounded rectangle, anti-aliased, its colour running from top to bottom; line > 0: only its outline of that width */
++static void rrect_(const Cv *c, float x, float y, float rw, float rh, float r, unsigned top, unsigned bot, unsigned a, float line) {
++	float X = c->ox + x * c->s, Y = c->oy + y * c->s, W = rw * c->s, H = rh * c->s, R = r * c->s, T = line * c->s;
++	float cx = X + W * 0.5f, cy = Y + H * 0.5f;
++	int x0 = (int)floorf(X) - 1, x1 = (int)ceilf(X + W) + 1, y0 = (int)floorf(Y) - 1, y1 = (int)ceilf(Y + H) + 1, ix, iy;
++	if (R > W * 0.5f) R = W * 0.5f;
++	if (R > H * 0.5f) R = H * 0.5f;
++	if (line > 0 && T < 1.0f) T = 1.0f;
++	if (x0 < 0) x0 = 0;
++	if (y0 < 0) y0 = 0;
++	if (x1 > c->w) x1 = c->w;
++	if (y1 > c->h) y1 = c->h;
++	for (iy = y0; iy < y1; iy++) {
++		unsigned col = mixc(top, bot, clamp01(((float)iy + 0.5f - Y) / H));
++		for (ix = x0; ix < x1; ix++) {
++			float sd = rr_sd((float)ix + 0.5f, (float)iy + 0.5f, cx, cy, W * 0.5f, H * 0.5f, R);
++			float cov = clamp01(0.5f - sd);
++			if (line > 0) cov -= clamp01(0.5f - (sd + T));
++			if (cov > 0.002f) blend(c->px, c->w, c->h, ix, iy, CR(col), CG(col), CB(col), (unsigned)((float)a * cov + 0.5f));
 +		}
 +	}
-+	/* the footer */
-+	fill(px, w, h, 0, (int)(600 * s), w, (int)(600 * s) + (s > 1 ? 2 : 1), 200, 200, 200, 140);
-+	text(&f18, px, w, h, x0 + 104 * s, 662 * s, s * 0.9f, p->hint[0] ? p->hint : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE", 225, 225, 225, 1);
-+	text_right(&f18, px, w, h, x0 + 1200 * s, 662 * s, s * 0.9f, "ESC / F1: CLOSE", 225, 225, 225, 1);
-+	xrc_menu_mouse_geom(w, h, n, mtop, mbot, mitem); /* (a mouse: which row, and where) */
++}
++static void rrect(const Cv *c, float x, float y, float rw, float rh, float r, unsigned col, unsigned a) { rrect_(c, x, y, rw, rh, r, col, col, a, 0); }
++static void rrect_line(const Cv *c, float x, float y, float rw, float rh, float r, float line, unsigned col, unsigned a) { rrect_(c, x, y, rw, rh, r, col, col, a, line); }
++static void dot(const Cv *c, float x, float y, float r, unsigned col, unsigned a) { rrect(c, x - r, y - r, 2 * r, 2 * r, r, col, a); }
++static void aaline(const Cv *c, float x0, float y0, float x1, float y1, float th, unsigned col, unsigned a) {
++	float X0 = c->ox + x0 * c->s, Y0 = c->oy + y0 * c->s, X1 = c->ox + x1 * c->s, Y1 = c->oy + y1 * c->s, T = th * c->s * 0.5f;
++	int bx0 = (int)floorf((X0 < X1 ? X0 : X1) - T - 1), bx1 = (int)ceilf((X0 > X1 ? X0 : X1) + T + 1), by0 = (int)floorf((Y0 < Y1 ? Y0 : Y1) - T - 1), by1 = (int)ceilf((Y0 > Y1 ? Y0 : Y1) + T + 1), ix, iy;
++	for (iy = by0; iy < by1; iy++) for (ix = bx0; ix < bx1; ix++) {
++		float cov = clamp01(0.5f + T - segd((float)ix + 0.5f, (float)iy + 0.5f, X0, Y0, X1, Y1));
++		if (cov > 0.002f) blend(c->px, c->w, c->h, ix, iy, CR(col), CG(col), CB(col), (unsigned)((float)a * cov + 0.5f));
++	}
++}
++/* text in design units: x, the baseline y, the size (1 is the sheet's own), left / right / centre */
++static float tw(const TFont *f, float sc, const char *str) { return text_w(f, sc, str); }
++static void tx(const Cv *c, const TFont *f, float x, float yb, float sc, const char *str, unsigned col, int shadow) {
++	text(f, c->px, c->w, c->h, c->ox + x * c->s, c->oy + yb * c->s, c->s * sc, str, CR(col), CG(col), CB(col), shadow);
++}
++static void tx_r(const Cv *c, const TFont *f, float xr, float yb, float sc, const char *str, unsigned col, int shadow) { tx(c, f, xr - tw(f, sc, str), yb, sc, str, col, shadow); }
++/* the cap height of the sheet's body font, a design unit: a line is centred by its baseline */
++#define CAPH 13.75f
++static void soft_glow(const Cv *c, float gx, float gy, float rad, unsigned col, unsigned amax) {
++	float X = c->ox + gx * c->s, Y = c->oy + gy * c->s, R = rad * c->s;
++	int x0 = (int)(X - R), x1 = (int)(X + R) + 1, y0 = (int)(Y - R), y1 = (int)(Y + R) + 1, ix, iy;
++	if (x0 < 0) x0 = 0;
++	if (y0 < 0) y0 = 0;
++	if (x1 > c->w) x1 = c->w;
++	if (y1 > c->h) y1 = c->h;
++	for (iy = y0; iy < y1; iy++) for (ix = x0; ix < x1; ix++) {
++		float dx = (float)ix - X, dy = (float)iy - Y, d2 = (dx * dx + dy * dy) / (R * R), t;
++		if (d2 >= 1) continue;
++		t = 1.0f - d2;
++		blend(c->px, c->w, c->h, ix, iy, CR(col), CG(col), CB(col), (unsigned)((float)amax * t * t));
++	}
++}
++/* what is behind the cards: over the game's own Settings screen a deep night-blue, else the picture dimmed and cooled */
++static int bd_w, bd_h; /* (the backdrop kept: it depends only on the size and on whether the Settings screen is behind) */
++static void backdrop(const Cv *c, int opaque) {
++	int iy, ix;
++	if (bd_px && bd_w == c->w && bd_h == c->h && bd_opaque == opaque) { memcpy(c->px, bd_px, (size_t)c->w * c->h * 4); return; }
++	for (iy = 0; iy < c->h; iy++) {
++		float t = (float)iy / (float)c->h;
++		unsigned col = mixc(RGB3(15, 19, 33), RGB3(5, 6, 12), t), a = opaque ? 255u : (unsigned)(196.0f + 30.0f * t);
++		unsigned pr = CR(col) * a / 255, pg = CG(col) * a / 255, pb = CB(col) * a / 255;
++		unsigned v = pr | pg << 8 | pb << 16 | a << 24;
++		for (ix = 0; ix < c->w; ix++) c->px[(size_t)iy * c->w + ix] = v;
++	}
++	soft_glow(c, 150, 40, 560, RGB3(62, 139, 255), opaque ? 62 : 40);
++	soft_glow(c, 1160, 700, 620, RGB3(166, 107, 255), opaque ? 58 : 36);
++	soft_glow(c, 1240, 60, 380, RGB3(34, 184, 216), opaque ? 30 : 20);
++	free(bd_px);
++	if ((bd_px = (unsigned *)malloc((size_t)c->w * c->h * 4))) { memcpy(bd_px, c->px, (size_t)c->w * c->h * 4); bd_w = c->w; bd_h = c->h; bd_opaque = opaque; }
++}
++
++#define HEADH 38.0f
++#define CARD_PAD 8.0f
++#define CARD_GAP 14.0f
++#define COL_GAP 16.0f
++#define AREA_Y 116.0f
++#define AREA_H 468.0f
++typedef struct { float x, y, w, h; int head, first, count, sec; } Card;
++/* the cards into columns, in order (a column holds consecutive cards): the cut that makes the tallest column shortest */
++static void split_columns(const Card *k, int nk, int ncol, int *start) {
++	float best = 1e9f;
++	int a, b;
++	start[0] = 0;
++	for (a = 0; a <= nk; a++) for (b = a; b <= nk; b++) {
++		float h[3] = {0, 0, 0}, mx, mn;
++		int i, cut[4];
++		cut[0] = 0; cut[1] = ncol == 1 ? nk : a; cut[2] = ncol == 3 ? b : nk; cut[3] = nk;
++		if (ncol == 2) { cut[1] = a; cut[2] = nk; }
++		if (ncol == 1 && a) break;
++		if (ncol < 3 && b > a) break;
++		if (ncol == 3 && (a < 1 || b <= a || b >= nk)) continue;
++		if (ncol == 2 && (a < 1 || a >= nk)) continue;
++		for (i = 0; i < nk; i++) h[i < cut[1] ? 0 : i < cut[2] ? 1 : 2] += 1.7f + (float)k[i].count;
++		mx = h[0] > h[1] ? h[0] : h[1];
++		if (h[2] > mx) mx = h[2];
++		mn = h[0] < h[1] ? h[0] : h[1];
++		if (ncol == 3 && h[2] < mn) mn = h[2];
++		if (ncol < 3) mn = 0;
++		if (mx - mn * 0.01f < best) { best = mx - mn * 0.01f; start[1] = cut[1]; start[2] = cut[2]; }
++	}
++	if (ncol == 1) { start[1] = nk; start[2] = nk; }
++	if (ncol == 2) start[2] = nk;
++}
++/* a key hint's pieces: "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE" as keycaps and their words */
++static float hints(const Cv *c, float x, float yc, const char *hint) {
++	char buf[96], *seg, *nx;
++	snprintf(buf, sizeof buf, "%s", hint);
++	for (seg = buf; seg && *seg; seg = nx) {
++		char *colon, *act;
++		float kw;
++		nx = strstr(seg, "   ");
++		if (nx) { *nx = 0; nx += 3; }
++		colon = strchr(seg, ':');
++		if (!colon) continue;
++		*colon = 0;
++		act = colon + 1;
++		while (*act == ' ') act++;
++		kw = tw(&f18, 0.72f, seg) + 18;
++		rrect(c, x, yc - 11, kw, 22, 7, RGB3(255, 255, 255), 30);
++		rrect_line(c, x, yc - 11, kw, 22, 7, 1, RGB3(255, 255, 255), 70);
++		tx(c, &f18, x + 9, yc + CAPH * 0.72f * 0.5f, 0.72f, seg, RGB3(240, 244, 250), 0);
++		tx(c, &f18, x + kw + 9, yc + CAPH * 0.8f * 0.5f, 0.8f, act, RGB3(170, 178, 196), 1);
++		x += kw + 9 + tw(&f18, 0.8f, act) + 26;
++	}
++	return x;
++}
++
++/* the page: the cards' height from how many rows there are (36 design px at most, 18 at least, the text with it) */
++void xrc_theme_paint(unsigned *px, int w, int h, const XrcMenuPage *p) {
++	static XrcMenuHit hit[XRC_MENU_PAGE_ROWS];
++	static Card card[16];
++	Cv c;
++	int n = p->n, nact = 0, body, nk = 0, ncol, start[3], i, col, nh = 0, any_pending = 0;
++	float cw, rowh, ls, x_first, gutter;
++	if (!xrc_theme_ready() || w < 64 || h < 64) return;
++	c.px = px; c.w = w; c.h = h;
++	c.s = (float)w / 1280.0f < (float)h / 720.0f ? (float)w / 1280.0f : (float)h / 720.0f;
++	c.ox = ((float)w - 1280.0f * c.s) * 0.5f; c.oy = ((float)h - 720.0f * c.s) * 0.5f;
++	if (n > XRC_MENU_PAGE_ROWS) n = XRC_MENU_PAGE_ROWS;
++	while (nact < 2 && n - nact > 0 && (p->row[n - 1 - nact].kind == XRC_MR_CLOSE || p->row[n - 1 - nact].kind == XRC_MR_QUIT)) nact++;
++	body = n - nact;
++	for (i = 0; i < body; i++) {
++		if (p->row[i].kind == XRC_MR_HEAD) {
++			if (nk < 16) { memset(&card[nk], 0, sizeof card[nk]); card[nk].head = i; card[nk].first = i + 1; card[nk].sec = sec_of_icon(p->row[i].icon); nk++; }
++		} else if (nk) card[nk - 1].count++;
++		if (p->row[i].pending) any_pending = 1;
++	}
++	for (i = body; i < n; i++) if (p->row[i].pending) any_pending = 1;
++	backdrop(&c, p->opaque);
++	/* the title, and the sections' colours as a line under it */
++	tx(&c, &f28, 48, 76, 1.0f, "Settings", RGB3(255, 255, 255), 1);
++	tx(&c, &f18, 48 + tw(&f28, 1.0f, "Settings") + 22, 76, 0.86f, "ALBARECOMP", RGB3(150, 160, 182), 1);
++	for (i = 0; i < 1184; i++) {
++		float t = nk > 1 ? (float)i / 1184.0f * (float)(nk - 1) : 0;
++		int k0 = (int)t, k1 = k0 + 1 < nk ? k0 + 1 : k0;
++		unsigned cc = nk ? mixc(sec_col(card[k0].sec), sec_col(card[k1].sec), t - (float)k0) : RGB3(62, 139, 255);
++		float edge = (float)(i < 40 ? i : 1184 - i < 40 ? 1184 - i : 40) / 40.0f;
++		aaline(&c, 48 + (float)i, 98, 49 + (float)i, 98, 2.0f, cc, (unsigned)(150.0f * (0.35f + 0.65f * edge)));
++	}
++	if (nk) {
++		ncol = nk < 3 ? nk : 3;
++		split_columns(card, nk, ncol, start);
++		cw = (1184.0f - (float)(ncol - 1) * COL_GAP) / (float)ncol;
++		if (cw > 420.0f) cw = 420.0f;
++		x_first = (1280.0f - ((float)ncol * cw + (float)(ncol - 1) * COL_GAP)) * 0.5f;
++		rowh = 36.0f;
++		for (col = 0; col < ncol; col++) {
++			int k0 = start[col], k1 = col + 1 < ncol ? start[col + 1] : nk, rows = 0, kk;
++			float fixed = (float)(k1 - k0) * (HEADH + 2 + CARD_PAD) + (float)(k1 - k0 > 0 ? k1 - k0 - 1 : 0) * CARD_GAP, rh;
++			for (kk = k0; kk < k1; kk++) rows += card[kk].count;
++			rh = rows ? (AREA_H - fixed) / (float)rows : 36.0f;
++			if (rh < rowh) rowh = rh;
++		}
++		if (rowh < 18.0f) rowh = 18.0f;
++		ls = rowh / 36.0f * 0.94f;
++		if (ls > 0.86f) ls = 0.86f;
++		if (ls < 0.62f) ls = 0.62f;
++		gutter = rowh * 0.64f;
++		if (gutter > 22.0f) gutter = 22.0f;
++		for (col = 0; col < ncol; col++) {
++			int k0 = start[col], k1 = col + 1 < ncol ? start[col + 1] : nk, kk, r;
++			float y = AREA_Y;
++			for (kk = k0; kk < k1; kk++) {
++				Card *cd = &card[kk];
++				unsigned acc = sec_col(cd->sec);
++				float cx = x_first + (float)col * (cw + COL_GAP), ry;
++				cd->x = cx; cd->y = y; cd->w = cw; cd->h = HEADH + 2 + (float)cd->count * rowh + CARD_PAD;
++				rrect_(&c, cx, y, cw, cd->h, 14, RGB3(26, 31, 46), RGB3(15, 18, 28), 226, 0);
++				rrect_(&c, cx + 1, y + 1, cw - 2, HEADH, 13, mixc(RGB3(26, 31, 46), acc, 0.34f), RGB3(26, 31, 46), 230, 0);
++				rrect_line(&c, cx, y, cw, cd->h, 14, 1, RGB3(255, 255, 255), 30);
++				icon_draw(px, w, h, c.ox + (cx + 14 + 11) * c.s, c.oy + (y + HEADH * 0.5f + 1) * c.s, 22 * c.s, p->row[cd->head].icon);
++				tx(&c, &f18, cx + 14 + 22 + 10, y + HEADH * 0.5f + 1 + CAPH * 0.92f * 0.5f, 0.92f, p->row[cd->head].label, mixc(acc, RGB3(255, 255, 255), 0.5f), 1);
++				ry = y + HEADH + 2;
++				for (r = 0; r < cd->count; r++, ry += rowh) {
++					const XrcMenuRow *row = &p->row[cd->first + r];
++					int sel = cd->first + r == p->sel;
++					float cy = ry + rowh * 0.5f, re = cx + cw - 14, ctl0, ctl1, lab_x = cx + 14 + gutter + 10, base = cy + CAPH * ls * 0.5f;
++					unsigned lc = sel ? RGB3(255, 255, 255) : RGB3(214, 220, 232);
++					if (sel) {
++						rrect_(&c, cx + 5, ry + 1, cw - 10, rowh - 2, 9, mixc(RGB3(26, 31, 46), acc, 0.5f), mixc(RGB3(26, 31, 46), acc, 0.28f), 255, 0);
++						rrect_line(&c, cx + 5, ry + 1, cw - 10, rowh - 2, 9, 1, mixc(acc, RGB3(255, 255, 255), 0.25f), 190);
++						rrect(&c, cx + 5, ry + rowh * 0.22f, 3, rowh * 0.56f, 1.5f, mixc(acc, RGB3(255, 255, 255), 0.4f), 255);
++					}
++					icon_draw(px, w, h, c.ox + (cx + 14 + gutter * 0.5f) * c.s, c.oy + cy * c.s, gutter * c.s, row->icon);
++					{ /* the value's control first (its width), then the label in what is left of the row: shrunk to fit */
++						float lw = tw(&f18, ls, row->label), ctlw, track = 76, vw = 0, lsl = ls, room;
++						if (row->vtype == XRC_VT_TOGGLE) ctlw = 34 + 9 + tw(&f18, ls * 0.9f, row->value);
++						else if (row->vtype == XRC_VT_SLIDER) { vw = tw(&f18, ls, "000%"); if (tw(&f18, ls, row->value) > vw) vw = tw(&f18, ls, row->value); ctlw = vw + 12 + track; }
++						else if (row->vtype == XRC_VT_CHOICE) ctlw = tw(&f18, ls, row->value) + 36;
++						else ctlw = row->value[0] ? tw(&f18, ls, row->value) : 0;
++						room = re - ctlw - 14 - lab_x;
++						if (row->vtype == XRC_VT_SLIDER && lw > room) { float cut = lw - room > track - 36 ? track - 36 : lw - room; track -= cut; ctlw -= cut; room += cut; }
++						if (lw > room) lsl = ls * (room > 0 ? room / lw : 0.5f);
++						if (lsl < ls * 0.6f) lsl = ls * 0.6f;
++						tx(&c, &f18, lab_x, cy + CAPH * lsl * 0.5f, lsl, row->label, lc, 1);
++						ctl0 = ctl1 = re;
++						if (row->vtype == XRC_VT_TOGGLE) {
++							float sx = re - 34, sw_ = 34, shh = 18, kx = row->on ? sx + sw_ - shh * 0.5f : sx + shh * 0.5f;
++							unsigned tcol = row->on ? mixc(acc, RGB3(255, 255, 255), 0.18f) : RGB3(78, 86, 106);
++							rrect_(&c, sx, cy - shh * 0.5f, sw_, shh, shh * 0.5f, tcol, mixc(tcol, RGB3(0, 0, 0), 0.18f), 255, 0);
++							dot(&c, kx, cy, 6.5f, RGB3(255, 255, 255), 255);
++							tx_r(&c, &f18, sx - 9, base, ls * 0.9f, row->value, row->on ? mixc(acc, RGB3(255, 255, 255), 0.55f) : RGB3(136, 145, 166), 1);
++							ctl0 = re - ctlw; ctl1 = re;
++						} else if (row->vtype == XRC_VT_SLIDER) {
++							float tr = re - vw - 12, tl = tr - track, kx = tl + track * (float)row->frac / 1000.0f;
++							rrect(&c, tl, cy - 2.5f, track, 5, 2.5f, RGB3(255, 255, 255), 38);
++							if (row->frac > 0) rrect_(&c, tl, cy - 2.5f, kx - tl, 5, 2.5f, mixc(acc, RGB3(0, 0, 0), 0.15f), mixc(acc, RGB3(255, 255, 255), 0.35f), 255, 0);
++							if (sel) dot(&c, kx, cy, 8.5f, acc, 70);
++							dot(&c, kx, cy, sel ? 5.5f : 4.5f, RGB3(255, 255, 255), 255);
++							tx_r(&c, &f18, re, base, ls, row->value, sel ? RGB3(255, 255, 255) : RGB3(226, 231, 242), 1);
++							ctl0 = tl - 4; ctl1 = tr + 4;
++						} else if (row->vtype == XRC_VT_CHOICE) {
++							float pv = tw(&f18, ls, row->value), pw = pv + 36, px0 = re - pw, ph = rowh - 12 > 26 ? 26 : rowh - 12;
++							rrect(&c, px0, cy - ph * 0.5f, pw, ph, ph * 0.5f, sel ? mixc(acc, RGB3(0, 0, 0), 0.25f) : RGB3(255, 255, 255), sel ? 210 : 26);
++							if (!sel) rrect_line(&c, px0, cy - ph * 0.5f, pw, ph, ph * 0.5f, 1, RGB3(255, 255, 255), 44);
++							tx(&c, &f18, px0 + (pw - pv) * 0.5f, base, ls, row->value, RGB3(255, 255, 255), 1);
++							if (sel) {
++								float ax = px0 + 9, bx = px0 + pw - 9;
++								aaline(&c, ax + 2.5f, cy - 4.5f, ax - 2.5f, cy, 1.8f, RGB3(255, 255, 255), 235); aaline(&c, ax - 2.5f, cy, ax + 2.5f, cy + 4.5f, 1.8f, RGB3(255, 255, 255), 235);
++								aaline(&c, bx - 2.5f, cy - 4.5f, bx + 2.5f, cy, 1.8f, RGB3(255, 255, 255), 235); aaline(&c, bx + 2.5f, cy, bx - 2.5f, cy + 4.5f, 1.8f, RGB3(255, 255, 255), 235);
++							}
++							ctl0 = px0; ctl1 = re;
++						} else if (row->value[0]) {
++							tx_r(&c, &f18, re, base, ls, row->value, RGB3(226, 231, 242), 1);
++							ctl0 = re - tw(&f18, ls, row->value); ctl1 = re;
++						}
++					}
++					if (row->pending) dot(&c, ctl0 - 10, cy, 3.5f, RGB3(255, 190, 70), 255);
++					if (nh < XRC_MENU_PAGE_ROWS) {
++						hit[nh].x0 = (int)(c.ox + cx * c.s); hit[nh].x1 = (int)(c.ox + (cx + cw) * c.s);
++						hit[nh].y0 = (int)(c.oy + ry * c.s); hit[nh].y1 = (int)(c.oy + (ry + rowh) * c.s);
++						hit[nh].cx0 = (int)(c.ox + ctl0 * c.s); hit[nh].cx1 = (int)(c.ox + ctl1 * c.s);
++						hit[nh].item = row->item; nh++;
++					}
++				}
++				y += cd->h + CARD_GAP;
++			}
++		}
++	}
++	/* what the chosen row does */
++	if (p->sel >= 0 && p->help[0]) {
++		const XrcMenuRow *row = &p->row[p->sel];
++		int sec = row->kind == XRC_MR_QUIT ? 5 : sec_of_icon(row->icon);
++		rrect(&c, 48, 598, 1184, 40, 11, RGB3(255, 255, 255), 20);
++		rrect_line(&c, 48, 598, 1184, 40, 11, 1, RGB3(255, 255, 255), 34);
++		icon_draw(px, w, h, c.ox + (48 + 12 + 12) * c.s, c.oy + 618 * c.s, 24 * c.s, row->icon);
++		tx(&c, &f18, 48 + 12 + 24 + 12, 618 + CAPH * 0.88f * 0.5f, 0.88f, p->help, mixc(sec_col(sec), RGB3(255, 255, 255), 0.82f), 1);
++		(void)sec;
++	}
++	if (any_pending) {
++		dot(&c, 1232 - 14 - tw(&f18, 0.72f, "AT NEXT START") - 8, 618, 3.5f, RGB3(255, 190, 70), 255);
++		tx_r(&c, &f18, 1232 - 14, 618 + CAPH * 0.72f * 0.5f, 0.72f, "AT NEXT START", RGB3(255, 205, 120), 1);
++	}
++	/* the keys, and the page's two buttons */
++	hints(&c, 48, 664, p->hint[0] ? p->hint : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE");
++	{
++		float right = 1232;
++		for (i = n - 1; i >= body; i--) {
++			const XrcMenuRow *row = &p->row[i];
++			int sel = i == p->sel, quit = row->kind == XRC_MR_QUIT;
++			unsigned acc = quit ? sec_col(5) : sec_col(0);
++			const char *label = row->value[0] ? row->value : row->label;
++			float bw = 22 + 10 + tw(&f18, 0.84f, label) + 32, bx = right - bw, by = 646, bh = 36;
++			if (sel) {
++				rrect_(&c, bx, by, bw, bh, 12, mixc(acc, RGB3(255, 255, 255), 0.12f), mixc(acc, RGB3(0, 0, 0), 0.25f), 245, 0);
++				rrect_line(&c, bx, by, bw, bh, 12, 1, mixc(acc, RGB3(255, 255, 255), 0.5f), 220);
++			} else {
++				rrect(&c, bx, by, bw, bh, 12, RGB3(255, 255, 255), 22);
++				rrect_line(&c, bx, by, bw, bh, 12, 1, RGB3(255, 255, 255), 56);
++			}
++			icon_draw(px, w, h, c.ox + (bx + 16 + 11) * c.s - 5 * c.s, c.oy + (by + bh * 0.5f) * c.s, 22 * c.s, row->icon);
++			tx(&c, &f18, bx + 16 + 22 + 5, by + bh * 0.5f + CAPH * 0.84f * 0.5f, 0.84f, label, RGB3(255, 255, 255), 1);
++			if (nh < XRC_MENU_PAGE_ROWS) {
++				hit[nh].x0 = (int)(c.ox + bx * c.s); hit[nh].x1 = (int)(c.ox + (bx + bw) * c.s);
++				hit[nh].y0 = (int)(c.oy + by * c.s); hit[nh].y1 = (int)(c.oy + (by + bh) * c.s);
++				hit[nh].cx0 = hit[nh].cx1 = 0; hit[nh].item = row->item; nh++;
++			}
++			right = bx - 12;
++		}
++	}
++	xrc_menu_mouse_geom(w, h, nh, hit); /* (a mouse: which row, and where) */
 +}
 diff -ruN a/runtime/xrc_theme_glyphs.h b/runtime/xrc_theme_glyphs.h
 --- a/runtime/xrc_theme_glyphs.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme_glyphs.h	2026-12-07 15:34:54.189729582 +0200
++++ b/runtime/xrc_theme_glyphs.h	2026-12-07 16:35:19.033404462 +0200
 @@ -0,0 +1,52 @@
 +/* the ASCII glyphs of the game's own font sheets ... */
 +static const TGlyph g18[94] = { /* '!' .. '~' */
@@ -1324,7 +1591,7 @@ diff -ruN a/runtime/xrc_theme_glyphs.h b/runtime/xrc_theme_glyphs.h
 +#define BASE28 4991
 diff -ruN a/runtime/xrc_theme.h b/runtime/xrc_theme.h
 --- a/runtime/xrc_theme.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.h	2026-12-07 15:34:54.188729536 +0200
++++ b/runtime/xrc_theme.h	2026-12-07 16:35:19.034614179 +0200
 @@ -0,0 +1,20 @@
 +/* xrc_theme.h -- the game's own look for the in-game options page (FFXIII-2's Settings screen): its font sheets
 + * (wfnt18 body, wfnt28 title, from the HD GUI pack), its pointing-hand cursor and the row bands the Settings screen

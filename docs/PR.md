@@ -1,17 +1,17 @@
 # Options: the in-game menu drawn as the game's own Settings screen
 
-The in-game options menu draws FINAL FANTASY XIII-2's own Settings screen now, instead of the 5x7 debug box: the
-game's font sheets (wfnt18 / wfnt28 from the HD GUI pack), its pointing-hand cursor, its row bands, the same
-1280x720 metrics. The rows, values, keys and the `.cfg` round trip are unchanged.
+The in-game options menu is a modern card page now, instead of the 5x7 debug box: the game's font sheets (wfnt18 /
+wfnt28 from the HD GUI pack), a gradient backdrop, one rounded card per section with a themed icon tile per row,
+real controls (toggles, sliders with their value, pills for choices), a help line for the selected option and keycap
+hints, all anti-aliased shapes in `xrc_theme.c` (no image assets, sharp at 4K). The rows, values, keys and the `.cfg`
+round trip are unchanged.
 
-It also opens where the game's screen does: the pause menu's (or the title's) **Settings** shows the page over it;
-close it and the game's own Settings screen is behind, natively navigable. `F1` still opens it over the live game,
-dimmed.
+It also opens where the game's screen does: the pause menu's (or the title's) **Settings** shows the page over it,
+opaque, so the game's own screen is not seen first; close it and that screen is behind, natively navigable. `F1` still
+opens it over the live game, dimmed.
 
-Every option is on one page (the row height follows the count), the mouse picks and clicks rows (right click back),
-and the sheets load at the first frame, so the old box never flashes first. Each row carries a themed icon: a
-rounded tile in its section's colour with a white glyph, drawn as shapes in `xrc_theme.c` (no image assets, sharp at
-4K).
+Every option is on one page at any size or aspect, the mouse hovers, clicks, steps and drags sliders (right click
+back), `PgUp`/`PgDn` jump a section, and the sheets load at the first frame, so the old box never flashes first.
 
 The single patch is `patches/0001-settings-page.patch` in this branch; it applies to the bundle's sources
 (`runtime/...`) with `patch -p1`. New files: `runtime/xrc_theme.c`, `xrc_theme.h`, `xrc_theme_glyphs.h`. Changed:
@@ -22,13 +22,13 @@ when the page drew).
 How it works:
 
 - The sheets are decoded from the player's own install (`XRC_HD_DIR/hd_textures/gui_resident/wfnt18.dds`,
-  `wfnt28.dds`, `cursor001.dds`), only the ASCII band. The source carries their glyph rectangles and advances only
+  `wfnt28.dds`), only the ASCII band. The source carries their glyph rectangles and advances only
   (`xrc_theme_glyphs.h`): no game data, no font bitmaps.
 - The page is RGBA8 premultiplied, painted at the back buffer's resolution (once per change), uploaded through the
   frame ring and blended by `blit_draw` (prog 3), exactly like the Android touch controls but into the picture
   *before* the HDR pass, so HDR and SDR see it the same way and `XRC_SHOT` captures it.
-- Layout constants are measured from the game's Settings screen: 28 px rows, the 2 px light line, the left band's
-  gradient and slanted edge, label x 145, value right edge 1112, the hand at 88, the title at 116.
+- Layout is a card engine: sections are partitioned into contiguous columns, row height follows the count (18 to 36
+  px at 1080p), labels shrink to fit.
 - No HD pack: the old box, one log line. `XRC_MENU_STYLE=plain` forces it.
 - The Settings screen's node: `[0x514de0c] + 0x9d0` (non-zero only while that screen is up; measured from dumps of
   the title, the Load screen and the Settings screen). The controller drives the page while it is up, the game's
