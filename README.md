@@ -50,8 +50,9 @@ clang -Wl,-S -no-pie -flto=thin -O1 -o AlbaRecomp-test @link.rsp ... libav*.a -l
 ```
 
 Checked (tools build, `XRC_VK_HEADLESS=1`, `XRC_SHOT`, 720p and 3840x2160): F1 opens it; Up/Down move, Left/Right
-change (STRETCH TO FILL written to the `.cfg` and `XRC_MENU_KEYS`); Esc/F1 close; the page scales at 4K; the plain
-box comes back with `XRC_MENU_STYLE=plain`; the game's frame limiter and the HDR pass are unaffected.
+change (STRETCH TO FILL written to the `.cfg` and `XRC_MENU_KEYS`); Esc/F1 close; the page scales at 4K; the game's frame limiter and the HDR pass are unaffected. (`XRC_MENU_STYLE=plain`
+returns the old box, which draws into the swap chain image after the HDR pass, as before -- not into a headless
+`XRC_SHOT`.)
 
 ## Still open
 
