@@ -6,9 +6,14 @@ metrics as the real screen. The rows, values and keys are unchanged: it is the l
 written back to `AlbaRecomp.cfg` for the launcher.
 
 **And it opens where the game's own Settings screen does**: the pause menu (or the title's) → **Settings**, and the
-options page takes that screen's place over it. Close it (`B` / Esc) and the game's own Settings screen is what is
-left — its camera, subtitles, difficulty — natively navigable. `F1` still opens the page over the live game (the
-picture dimmed behind it).
+options page takes that screen's place over it. Close it (`B` / Esc / a right-click outside the rows) and the game's
+own Settings screen is what is left — its camera, subtitles, difficulty — natively navigable. `F1` still opens the
+page over the live game (the picture dimmed behind it).
+
+**Every option on one page**, no scrolling: the rows shrink to the count (28 design px at most, 12 at least, the
+game's font with them). **And the mouse works**: it picks the row under the pointer, a left click changes it, a
+right click back; the controller and the keyboard still do. The sheets are read at the first frame, so there is no
+frame of the old box before the page.
 
 ![the page over the game's own Settings screen](docs/settings-page-settings-screen.png)
 
@@ -30,7 +35,7 @@ Measured from the game's own Settings screen (1280x720 design):
 | title | `Settings` in `wfnt28`, the subtitle underlined |
 | help bar | `HELP` and the current section, a rule under it |
 | columns | `OPTION` left, `CURRENT SETTING` right, small capitals |
-| rows | 28 px pitch: a 2 px light line, a grey-to-black gradient on the left, black on the right, a slanted edge between them; white text with the game's hard shadow |
+| rows | a light line at the top, a grey-to-black gradient on the left, black on the right, a slanted edge between them; white text with the game's hard shadow; the height from the number of rows (all of them fit) |
 | selected | the pointing hand (`cursor001`), the row a shade brighter |
 | sections | a thin rule with the section's name |
 | footer | the key hints, in the game's footer position |
@@ -55,7 +60,8 @@ to the bundle's source tree (`runtime/...`) with `patch -p1`:
   the page drew
 - `runtime/hle_d3d9.c`: the watcher, once a frame
 - `runtime/hle_dinput.c`: the controller's navigation of the page and the neutral one the game's screen gets
-- `runtime/hle_user32.c`: the mouse taken away from the game's screen while the page is up
+- `runtime/hle_user32.c`: the mouse taken away from the game's screen while the page is up (a click on a row picks
+  and changes it)
 
 ## Build and test
 

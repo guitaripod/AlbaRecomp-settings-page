@@ -1,25 +1,28 @@
 diff -ruN a/runtime/hle_d3d9.c b/runtime/hle_d3d9.c
---- a/runtime/hle_d3d9.c	2026-12-07 14:07:38.801573359 +0200
-+++ b/runtime/hle_d3d9.c	2026-12-07 14:07:38.801900748 +0200
-@@ -22,6 +22,7 @@
+--- a/runtime/hle_d3d9.c	2026-12-07 14:52:07.712674909 +0200
++++ b/runtime/hle_d3d9.c	2026-12-07 14:52:07.713674958 +0200
+@@ -22,6 +22,8 @@
  #include <x86intrin.h> /* (__rdtsc) */
  #endif
  #include "hle_d3d9.h"
 +#include "xrc_menu.h"
++#include "xrc_theme.h"
  #include "xrc_mem.h"
  
  #define A(i) xrc_arg(c, (i))
-@@ -1051,6 +1052,7 @@
+@@ -1051,6 +1053,9 @@
  #define wave_draw() do { } while (0) /* (tools only: XRC_VSC_WAVE) */
  #endif
  static void present(XCtx *c) {
++	static int sheets;
++	if (!sheets) { sheets = 1; xrc_theme_ready(); } /* (the game's sheets, at the first frame: no box before the page) */
 +	xrc_menu_watch_settings(); /* (the game's own Settings screen: the options page in its place) */
  #ifndef XRC_NO_TOOLS
  	sh_frame(dev.frames);
  	vsc_frame();
 diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
---- a/runtime/hle_dinput.c	2026-12-07 14:07:38.802900797 +0200
-+++ b/runtime/hle_dinput.c	2026-12-07 14:08:34.252229921 +0200
+--- a/runtime/hle_dinput.c	2026-12-07 14:52:07.714675007 +0200
++++ b/runtime/hle_dinput.c	2026-12-07 14:52:07.729817674 +0200
 @@ -13,6 +13,7 @@
  #include <string.h>
  #include <time.h>
@@ -124,8 +127,8 @@ diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
  	if (!gc || !P_GameControllerGetAttached(gc)) {
  		/* (the controller gone -- a flaky one drops out and comes back: the game keeps reading this device and need not
 diff -ruN a/runtime/hle_user32.c b/runtime/hle_user32.c
---- a/runtime/hle_user32.c	2026-12-07 14:07:38.803900846 +0200
-+++ b/runtime/hle_user32.c	2026-12-07 14:07:38.823794994 +0200
+--- a/runtime/hle_user32.c	2026-12-07 14:52:07.715675056 +0200
++++ b/runtime/hle_user32.c	2026-12-07 14:52:07.730339245 +0200
 @@ -11,6 +11,7 @@
  #include <stdlib.h>
  #include <string.h>
@@ -142,19 +145,27 @@ diff -ruN a/runtime/hle_user32.c b/runtime/hle_user32.c
  	if (cursor_count >= 0 && cx >= 0 && (h = mouse_wnd(&x, &y))) { cur_x += cx - x; cur_y += cy - y; }
  	else { static float ax, ay; cur_x += xrc_mouse_scale(dx, &ax); cur_y += xrc_mouse_scale(dy, &ay); } /* (relative: the mouse look -- XRC_MOUSE_SENS) */
  	if (xrc_tool_env("XRC_TRACE_INPUT")) { static int n; if (n++ < 40) fprintf(stderr, "xrc: input: mouse move d %d,%d pointer %d,%d (ShowCursor count %d, mouse look %d) -> cursor %d,%d\n", dx, dy, cx, cy, cursor_count, xrc_user32_mouse_look(), cur_x, cur_y); }
-@@ -580,7 +582,8 @@
- 	static const u32 bit[6] = {0, 1, 0x10, 2, 0x20, 0x40}, msg[6] = {0, 0x201, 0x207, 0x204, 0x20b, 0x20b};
+@@ -581,6 +583,17 @@
  	int x, y;
  	u32 h;
--	if (b < 1 || b > 5) return;
-+	if (b < 1 || b > 5 || xrc_menu_is_open()) return;
+ 	if (b < 1 || b > 5) return;
++	if (xrc_menu_is_open()) { /* (the options page: a click on a row picks and changes it) */
++		Wnd *w = wnd(focus_wnd ? focus_wnd : active_wnd);
++		if (w) {
++			int cw, ch, l, t, r, bo;
++			client_size(w, &cw, &ch);
++			frame(w->style, w->exstyle, &l, &t, &r, &bo);
++			if (down && cw > 0 && ch > 0) xrc_menu_mouse(b == 3 ? 2 : 1, (float)(cur_x - (w->x + l)), (float)(cur_y - (w->y + t)), cw, ch);
++		}
++		return;
++	}
 +
  	if (down) mouse_mk |= bit[b]; else mouse_mk &= ~bit[b];
  	if ((h = mouse_wnd(&x, &y))) post(h, msg[b] + (down ? 0u : 1u), mk_keys() | (b >= 4 ? (u32)(b - 3) << 16 : 0u), xy(x, y));
  	if (xrc_tool_env("XRC_TRACE_INPUT")) fprintf(stderr, "xrc: input: mouse button %d %s -> message %#x to window %08x at %d,%d\n", b, down ? "down" : "up", msg[b] + (down ? 0u : 1u), h, x, y);
 diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
---- a/runtime/vk_d3d9.c	2026-12-07 14:07:38.797900553 +0200
-+++ b/runtime/vk_d3d9.c	2026-12-07 14:07:38.821189002 +0200
+--- a/runtime/vk_d3d9.c	2026-12-07 14:52:07.710674811 +0200
++++ b/runtime/vk_d3d9.c	2026-12-07 14:52:07.728001184 +0200
 @@ -49,6 +49,7 @@
  #include <stdio.h>
  #include "xrc_env.h" /* (the environment: xrc_getenv / xrc_setenv) */
@@ -163,7 +174,71 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  #include <stdlib.h>
  #include <string.h>
  #include <stdarg.h>
-@@ -6412,13 +6413,14 @@
+@@ -436,6 +437,7 @@
+ static int plat_refresh_hz(void) { return android_refresh_hz(); } /* (0: not known -- the frame limiter keeps its clock) */
+ static void *plat_device_window(void) { return window; }
+ static void plat_resize(int w, int h) { (void)w; (void)h; } /* (the screen's size: the picture is scaled to it) */
++static int menu_mx, menu_my; /* (the mouse, in the window's points: the page's clicks) */
+ static void pump_events(void) {
+ 	XrcAEvent e;
+ 	int ww = 0, wh = 0, gw = (int)dev.pp[0], gh = (int)dev.pp[1], vx0 = 0, vy0 = 0;
+@@ -450,10 +452,13 @@
+ 		switch (e.type) {
+ 		case XRC_AE_KEY: if (!boost_key(e.a, e.b, 0)) xrc_input_key(e.a, e.b); break;
+ 		case XRC_AE_MOTION:
++			if (xrc_menu_is_open()) { xrc_menu_mouse(0, (float)e.a, (float)e.b, ww, wh); break; }
+ 			xrc_input_mouse(e.c, e.d, 0);
+ 			xrc_user32_mouse_move(e.c * gw / ww, e.d * gh / wh, (e.a - vx0) * gw / ww, (e.b - vy0) * gh / wh);
+ 			break;
+-		case XRC_AE_BUTTON: xrc_input_button(e.a, e.b); xrc_user32_mouse_button(e.a, e.b); break;
++		case XRC_AE_BUTTON:
++			if (xrc_menu_is_open()) { if (e.b) xrc_menu_mouse(e.a == 3 ? 2 : 1, (float)e.a, (float)e.b, ww, wh); break; }
++			xrc_input_button(e.a, e.b); xrc_user32_mouse_button(e.a, e.b); break;
+ 		case XRC_AE_WHEEL: xrc_input_mouse(0, 0, e.a * 120); xrc_user32_mouse_wheel(e.a * 120); break;
+ 		case XRC_AE_FOCUS: if (!e.a) { xrc_input_release_all(); xrc_user32_mouse_release_all(); } break;
+ 		}
+@@ -516,6 +521,7 @@
+ static int plat_refresh_hz(void) { return 0; } /* (not known: the frame limiter keeps its clock) */
+ static void *plat_device_window(void) { return window; }
+ static void plat_resize(int w, int h) { xrc_mac_set_size(w, h); }
++static int menu_mx, menu_my; /* (the mouse, in the window's points: the page's clicks) */
+ static void pump_events(void) {
+ 	XrcMacEvent e;
+ 	static int rel = -1, focused = 1;
+@@ -648,6 +654,7 @@
+ 	return 1;
+ }
+ /* the window's events: closing it ends the game; keyboard and mouse go to the DirectInput HLE (SDL2 event layouts) */
++static int menu_mx, menu_my; /* (the mouse, in the window's points: the page's clicks) */
+ static void pump_events(void) {
+ 	union { unsigned type; unsigned char b[64]; int i[16]; } ev;
+ 	static int rel = -1, focused = 1;
+@@ -704,10 +711,13 @@
+ 			xrc_input_key(ev.i[4], ev.type == 0x300);
+ 			break;
+ 		case 0x400: /* SDL_MOUSEMOTION: x y at 20, xrel yrel at 28 (window points: scaled to the game's pixels) */
++			menu_mx = ev.i[5]; menu_my = ev.i[6];
++			if (xrc_menu_is_open()) { xrc_menu_mouse(0, (float)menu_mx, (float)menu_my, ww, wh); break; }
+ 			xrc_input_mouse(ev.i[7], ev.i[8], 0);
+ 			xrc_user32_mouse_move(ev.i[7] * gw / ww, ev.i[8] * gh / wh, rel == 1 ? -1 : (ev.i[5] - vx0) * gw / ww, rel == 1 ? -1 : (ev.i[6] - vy0) * gh / wh);
+ 			break;
+ 		case 0x401: case 0x402: /* SDL_MOUSEBUTTONDOWN / UP: the button at 16 */
++			if (xrc_menu_is_open()) { if (ev.type == 0x401) xrc_menu_mouse(ev.b[16] == 3 ? 2 : 1, (float)menu_mx, (float)menu_my, ww, wh); break; }
+ 			xrc_input_button(ev.b[16], ev.type == 0x401);
+ 			xrc_user32_mouse_button(ev.b[16], ev.type == 0x401);
+ 			break;
+@@ -5396,6 +5406,10 @@
+ #endif
+ static void begin_frame(void) {
+ #ifndef XRC_NO_TOOLS
++	game_key_script();
++
++#endif
++#ifndef XRC_NO_TOOLS
+ 	menu_script();
+ #endif
+ 	vk_env_poll();
+@@ -6412,13 +6426,14 @@
  /* the in-game menu (xrc_menu.c) in the middle of the picture, over everything: its debug font, 9 x 9 cells -- a line a
   * row; the box as wide as XRC_MENU_W - 4 letters always (the values change: it does not move); on Android bigger, for
   * fingers (a 150th of the height a pixel), the rows that fit scrolled */
@@ -179,7 +254,7 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  #ifdef __ANDROID__
  	scale = H / 150;
  #else
-@@ -6452,9 +6454,84 @@
+@@ -6452,9 +6467,84 @@
  	xrc_menu_geom(x0, y0, bw, 9 * scale, y0 + 2 * scale, W, H);
  }
  
@@ -266,7 +341,7 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  	/* the picture stretched by one pixel more to the right and down (within the window): some systems showed a 1-pixel
  	 * line of blue or white along the window's right edge -- a column of the swapchain image the picture did not
  	 * cover. XRC_PRESENT_BLEED=0: exactly the rectangle, as before */
-@@ -6776,6 +6853,8 @@
+@@ -6776,6 +6866,8 @@
  	}
  	hud_rt = hud_next; hud_next = 0; /* (FXAA: what next frame's HUD is drawn into -- see fxaa_copy) */
  	clears_flush(bb);
@@ -276,8 +351,8 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  	touch_overlay(bb);
  #endif
 diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
---- a/runtime/xrc_menu.c	2026-12-07 14:07:38.793900357 +0200
-+++ b/runtime/xrc_menu.c	2026-12-07 14:07:38.818953357 +0200
+--- a/runtime/xrc_menu.c	2026-12-07 14:52:07.706674615 +0200
++++ b/runtime/xrc_menu.c	2026-12-07 14:52:07.726694580 +0200
 @@ -108,6 +108,7 @@
  
  static pthread_mutex_t mlock = PTHREAD_MUTEX_INITIALIZER;
@@ -339,7 +414,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  	}
  	m_ver++;
  	pthread_mutex_unlock(&mlock);
-@@ -478,8 +487,91 @@
+@@ -478,8 +487,134 @@
  	pthread_mutex_unlock(&mlock);
  	return n;
  }
@@ -404,7 +479,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 +int xrc_menu_page(XrcMenuPage *p) {
 +	int vis[NITEMS], nvis = 0, i, k, at = -1, rows;
 +	if (!xrc_menu_is_open()) return 0;
- 	pthread_mutex_lock(&mlock);
++	pthread_mutex_lock(&mlock);
 +	fix_sel();
 +	for (i = 0; i < NITEMS; i++) if (visible(&items[i])) { if (i == m_sel) at = nvis; vis[nvis++] = i; }
 +	rows = XRC_MENU_PAGE_ROWS;
@@ -428,19 +503,62 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 +	pthread_mutex_unlock(&mlock);
 +	return 1;
 +}
++/* ---- the mouse ---- */
++static int m_ms_n, m_ms_w, m_ms_h;
++static int m_ms_top[XRC_MENU_PAGE_ROWS], m_ms_bot[XRC_MENU_PAGE_ROWS];
++static short m_ms_item[XRC_MENU_PAGE_ROWS];
++int xrc_menu_mouse_ready(void) { return m_ms_n > 0; }
++void xrc_menu_mouse_geom(int surf_w, int surf_h, int n, const int *top, const int *bot, const short *item) {
++	int k;
++	pthread_mutex_lock(&mlock);
++	if (n > XRC_MENU_PAGE_ROWS) n = XRC_MENU_PAGE_ROWS;
++	m_ms_n = n; m_ms_w = surf_w; m_ms_h = surf_h;
++	for (k = 0; k < n; k++) { m_ms_top[k] = top[k]; m_ms_bot[k] = bot[k]; m_ms_item[k] = item[k]; }
++	pthread_mutex_unlock(&mlock);
++}
++void xrc_menu_mouse(int phase, float x, float y, int cw, int ch) {
++	int n, k, row = -1, item = -1, quit = 0;
++	if (!xrc_menu_is_open()) return;
+ 	pthread_mutex_lock(&mlock);
++	n = m_ms_n;
++	if (n > 0 && cw > 0 && ch > 0) {
++		float sx = x * (float)m_ms_w / (float)cw, sy = y * (float)m_ms_h / (float)ch;
++		for (k = 0; k < n; k++) if (sy >= (float)m_ms_top[k] && sy < (float)m_ms_bot[k]) { row = k; break; }
++		if (row >= 0) item = m_ms_item[row];
++	}
++	if (n > 0) { /* (the theme's page: the row under the pointer) */
++		if (item >= 0 && selectable(item)) {
++			if (phase == 0) { if (m_sel != item) { m_sel = item; m_ver++; } }
++			else {
++				if (m_sel != item) m_sel = item;
++				change(item, phase == 2 ? -1 : 1);
++				m_ver++; /* (the value and the row: painted again) */
++				quit = m_quit == 2;
++			}
++		} else if (phase == 2) { menu_close_locked(); m_ver++; }
++		pthread_mutex_unlock(&mlock);
++		if (quit) quit_check();
++		return;
++	}
++	pthread_mutex_unlock(&mlock);
++	if (phase) { /* (the plain box: its own tap: on a row it is chosen and changed, off it closes) */
++		xrc_menu_touch(0, x, y, cw, ch);
++		xrc_menu_touch(2, x, y, cw, ch);
++	}
++}
 +void xrc_menu_geom(int x0, int y0, int w, int line_h, int top, int surf_w, int surf_h) {	pthread_mutex_lock(&mlock);
  	m_geo.x0 = x0; m_geo.y0 = y0; m_geo.w = w; m_geo.lh = line_h; m_geo.top = top; m_geo.sw = surf_w; m_geo.sh = surf_h;
  	pthread_mutex_unlock(&mlock);
  }
 diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
---- a/runtime/xrc_menu.h	2026-12-07 14:07:38.794900406 +0200
-+++ b/runtime/xrc_menu.h	2026-12-07 14:07:38.795900455 +0200
+--- a/runtime/xrc_menu.h	2026-12-07 14:52:07.707674664 +0200
++++ b/runtime/xrc_menu.h	2026-12-07 14:52:07.708674713 +0200
 @@ -13,9 +13,30 @@
  enum { XRC_ML_TITLE, XRC_ML_HEAD, XRC_ML_ITEM, XRC_ML_SEL, XRC_ML_ON, XRC_ML_OFF, XRC_ML_HINT, XRC_ML_SEL_ON };
  typedef struct { char text[XRC_MENU_W]; unsigned char kind; } XrcMenuLine;
  
 +/* ---- the page (xrc_theme.c: the game's own Settings screen's look -- the plain box above stays the fallback) ---- */
-+#define XRC_MENU_PAGE_ROWS 14
++#define XRC_MENU_PAGE_ROWS 48
 +enum { XRC_MR_HEAD, XRC_MR_ITEM, XRC_MR_SEL, XRC_MR_CLOSE, XRC_MR_QUIT };
 +typedef struct {
 +	char label[40];  /* (the row's word: "FIELD OF VIEW", "F2 INVINCIBLE") */
@@ -468,10 +586,24 @@ diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
  int xrc_menu_key(int scancode, int down, int repeat);
  /* a controller's (Android: xrc_android.c) -- one step each */
  enum { XRC_MN_UP, XRC_MN_DOWN, XRC_MN_LEFT, XRC_MN_RIGHT, XRC_MN_OK, XRC_MN_BACK };
+@@ -27,6 +48,13 @@
+ void xrc_menu_geom(int x0, int y0, int w, int line_h, int top, int surf_w, int surf_h);
+ /* a finger (Android): phase 0 down, 1 moved, 2 up; x, y in a cw x ch window -- 1: the menu's (it is open) */
+ int xrc_menu_touch(int phase, float x, float y, int cw, int ch);
++/* the mouse: the rows as drawn (the theme's, in the surface's pixels: top/bottom, the item, -1 a section's) */
++void xrc_menu_mouse_geom(int surf_w, int surf_h, int n, const int *top, const int *bot, const short *item);
++/* a mouse event: phase 0 moved, 1 left button, 2 right -- x, y in a cw x ch window (a move picks the row, a left click
++ * changes it, a right click back, and one outside the rows closes) */
++void xrc_menu_mouse(int phase, float x, float y, int cw, int ch);
++/* 1: the theme has drawn the page at least once (its rows are known: a click can be placed) */
++int xrc_menu_mouse_ready(void);
+ /* changes whenever what is drawn could have (Android's overlay: painted again) */
+ unsigned xrc_menu_version(void);
+ 
 diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 --- a/runtime/xrc_theme.c	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.c	2026-12-07 14:07:38.804900895 +0200
-@@ -0,0 +1,373 @@
++++ b/runtime/xrc_theme.c	2026-12-07 14:52:07.716675105 +0200
+@@ -0,0 +1,389 @@
 +/* xrc_theme.c -- the in-game options page in the game's own look: FINAL FANTASY XIII-2's Settings screen.
 + *
 + * The rows, the values and the keys are xrc_menu.c's (the launcher's Game Options, live); this file is the drawing:
@@ -737,20 +869,23 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +}
 +
 +/* ---- the page ---- */
-+static void band(unsigned *px, int w, int h, int top, float s, float x0, int sel) {
++/* a row's band: the game's light line at its top, a grey-to-black gradient on the left, black on the right, the slanted
++ * edge between them (scaled with the row's height) */
++static void band(unsigned *px, int w, int h, float top, float row_h, float s, float x0, int sel) {
 +	int y, x;
-+	float right = x0 + 680.0f * s, slant = 24.0f * s;
-+	int H = (int)(28 * s + 0.5f), T = (int)(top + 0.5f);
++	float right = x0 + 680.0f * s;
++	int H = (int)(row_h * s + 0.5f), T = (int)(top * s + 0.5f);
++	float base = sel ? 206.0f : 194.0f;
 +	for (y = 0; y < H; y++) {
-+		int g = (int)((sel ? 206.0f : 194.0f) - y * 7.9f / s);
-+		int R = (int)(right - (float)y / s * 1.0f + 0.5f);
++		float d = (float)y / s;
++		int g = (int)(base - d * (base / row_h));
++		int R = (int)(right - d * (24.0f / 28.0f) * s + 0.5f);
 +		if (g < 0) g = 0;
 +		for (x = 0; x < w; x++) {
 +			if (x < R) blend(px, w, h, x, T + y, g, g, g, 255);
 +			else blend(px, w, h, x, T + y, 0, 0, 0, 255);
 +		}
 +	}
-+	(void)slant;
 +	for (x = 0; x < w; x++) {
 +		blend(px, w, h, x, T, sel ? 255 : 208, sel ? 255 : 208, sel ? 255 : 208, 255);
 +		blend(px, w, h, x, T + 1, sel ? 220 : 190, sel ? 220 : 190, sel ? 220 : 190, 255);
@@ -782,72 +917,85 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	free(cur_px); cur_px = 0; cur_ok = 0;
 +	theme_state = -1;
 +}
++/* the page: the whole list in sight -- a row's height from how many there are (28 design px at most, 12 at least, the
++ * text with it), the game's Settings blocks above and below it */
 +void xrc_theme_paint(unsigned *px, int w, int h, const XrcMenuPage *p) {
++	static int mtop[XRC_MENU_PAGE_ROWS], mbot[XRC_MENU_PAGE_ROWS];
++	static short mitem[XRC_MENU_PAGE_ROWS];
 +	float s = (float)h / 720.0f, x0;
-+	int i;
++	float top_y = 160.0f, bot_y = 596.0f, row_h, ts;
++	int i, n = p->n;
 +	if (!xrc_theme_ready() || w < 64 || h < 64) return;
 +	x0 = (w - 1280.0f * s) * 0.5f;
++	if (n > XRC_MENU_PAGE_ROWS) n = XRC_MENU_PAGE_ROWS;
++	row_h = n > 0 ? (bot_y - top_y) / (float)n : 28.0f;
++	if (row_h > 28.0f) row_h = 28.0f;
++	if (row_h < 12.0f) row_h = 12.0f;
++	ts = row_h / 28.0f;
 +	memset(px, 0, (size_t)w * h * 4);
 +	fill(px, w, h, 0, 0, w, h, 0, 0, 0, p->opaque ? 255 : 170);
 +	/* the help bar: the chosen section, as the game's option help */
-+	text(&f18, px, w, h, x0 + 140 * s, 70 * s, s, "HELP", 210, 210, 210, 1);
-+	text(&f18, px, w, h, x0 + 220 * s, 70 * s, s, p->section[0] ? p->section : "ALBARECOMP", 235, 235, 235, 1);
-+	fill(px, w, h, 0, (int)(84 * s), w, (int)(84 * s) + (s > 1 ? 2 : 1), 210, 210, 210, 150);
++	text(&f18, px, w, h, x0 + 140 * s, 62 * s, s, "HELP", 210, 210, 210, 1);
++	text(&f18, px, w, h, x0 + 220 * s, 62 * s, s, p->section[0] ? p->section : "ALBARECOMP", 235, 235, 235, 1);
++	fill(px, w, h, 0, (int)(76 * s), w, (int)(76 * s) + (s > 1 ? 2 : 1), 210, 210, 210, 150);
 +	/* the title: the game's "Settings" and its subtitle */
-+	text_center(&f28, px, w, h, w * 0.5f, 116 * s, s, "Settings", 255, 255, 255, 1);
++	text_center(&f28, px, w, h, w * 0.5f, 104 * s, s, "Settings", 255, 255, 255, 1);
 +	{
 +		float tw = text_w(&f18, s, "ALBARECOMP");
 +		float cx = w * 0.5f;
-+		text_center(&f18, px, w, h, cx, 146 * s, s, "ALBARECOMP", 225, 225, 225, 1);
-+		fill(px, w, h, (int)(cx - tw * 0.5f), (int)(151 * s), (int)(cx + tw * 0.5f), (int)(151 * s) + (s > 1 ? 2 : 1), 225, 225, 225, 200);
++		text_center(&f18, px, w, h, cx, 132 * s, s, "ALBARECOMP", 225, 225, 225, 1);
++		fill(px, w, h, (int)(cx - tw * 0.5f), (int)(137 * s), (int)(cx + tw * 0.5f), (int)(137 * s) + (s > 1 ? 2 : 1), 225, 225, 225, 200);
 +	}
++	fill(px, w, h, 0, (int)(142 * s), w, (int)(142 * s) + (s > 1 ? 2 : 1), 170, 170, 170, 140);
 +	/* the columns */
-+	text(&f18, px, w, h, x0 + 145 * s, 162 * s, s * 0.8f, "OPTION", 220, 220, 220, 1);
-+	text_right(&f18, px, w, h, x0 + 1112 * s, 162 * s, s * 0.8f, "CURRENT SETTING", 220, 220, 220, 1);
-+	/* the rows (a section's title a thin line of its own: the game's small capitals) */
++	text(&f18, px, w, h, x0 + 145 * s, 154 * s, s * 0.72f, "OPTION", 220, 220, 220, 1);
++	text_right(&f18, px, w, h, x0 + 1112 * s, 154 * s, s * 0.72f, "CURRENT SETTING", 220, 220, 220, 1);
++	/* the rows (a section's: a thin line of its own) */
 +	{
-+	float ry = 166;
-+	for (i = 0; i < p->n && i < XRC_MENU_PAGE_ROWS; i++) {
-+		const XrcMenuRow *r = &p->row[i];
-+		int top = (int)(ry * s + 0.5f);
-+		int sel = i == p->sel;
-+		if (r->kind == XRC_MR_HEAD) {
-+			int x;
-+			fill(px, w, h, 0, top, w, top + (int)(18 * s), 0, 0, 0, 255);
-+			text(&f18, px, w, h, x0 + 145 * s, (float)top + 14 * s, s * 0.8f, r->label, 200, 200, 200, 1);
-+			for (x = 0; x < w; x++) blend(px, w, h, x, top + (int)(18 * s) - 1, 110, 110, 110, 255);
-+			ry += 18;
-+			continue;
-+		}
-+		band(px, w, h, top, s, x0, sel);
-+		if (sel) cursor_draw(px, w, h, x0 + 86 * s, (float)top - 3 * s, s);
-+		{
-+			float base = (float)top + 23 * s;
-+			text(&f18, px, w, h, x0 + 145 * s, base, s, r->label, 255, 255, 255, 1);
-+			if (r->value[0]) text_right(&f18, px, w, h, x0 + 1112 * s, base, s, r->value, 255, 255, 255, 1);
-+			if (r->pending) text(&f18, px, w, h, x0 + 1124 * s, base, s, "*", 200, 220, 255, 1);
-+			if (r->bar) { /* (the Boosters' speed: seven cells, the fill by quarters, right of the value) */
-+				int k, cw = (int)(7 * s), ch = (int)(4 * s), bx = (int)(x0 + 1180 * s), by = (int)(top + 17 * s);
-+				for (k = 0; k < 7; k++) {
-+					int q = (int)r->bar - 4 * k, j;
-+					if (q < 0) q = 0;
-+					if (q > 4) q = 4;
-+					fill(px, w, h, bx + k * (cw + 2), by, bx + k * (cw + 2) + cw, by + ch, 90, 90, 90, 160);
-+					for (j = 0; j < q; j++) fill(px, w, h, bx + k * (cw + 2) + j * cw / 4, by, bx + k * (cw + 2) + (j + 1) * cw / 4, by + ch, 255, 255, 255, 220);
++		float ry = top_y;
++		for (i = 0; i < n; i++) {
++			const XrcMenuRow *r = &p->row[i];
++			int top = (int)(ry * s + 0.5f), bot = (int)((ry + row_h) * s + 0.5f);
++			int sel = i == p->sel;
++			mtop[i] = top; mbot[i] = bot; mitem[i] = (short)(r->kind == XRC_MR_HEAD ? -1 : i);
++			if (r->kind == XRC_MR_HEAD) {
++				int x;
++				fill(px, w, h, 0, top, w, bot - 1, 0, 0, 0, 255);
++				text(&f18, px, w, h, x0 + 145 * s, top + row_h * 0.74f * s, s * ts * 0.84f, r->label, 200, 200, 200, 1);
++				for (x = 0; x < w; x++) blend(px, w, h, x, bot - 1, 110, 110, 110, 255);
++				ry += row_h;
++				continue;
++			}
++			band(px, w, h, ry, row_h, s, x0, sel);
++			if (sel) cursor_draw(px, w, h, x0 + 86 * s, (float)top + (row_h * 0.5f - 16.0f * ts) * s, s * ts); /* (its centre on the row's) */
++			{
++				float base = (float)top + row_h * 0.80f * s;
++				text(&f18, px, w, h, x0 + 145 * s, base, s * ts, r->label, 255, 255, 255, 1);
++				if (r->value[0]) text_right(&f18, px, w, h, x0 + 1112 * s, base, s * ts, r->value, 255, 255, 255, 1);
++				if (r->pending) text(&f18, px, w, h, x0 + 1124 * s, base, s * ts, "*", 200, 220, 255, 1);
++				if (r->bar) { /* (the Boosters' speed: seven cells, the fill by quarters, right of the value) */
++					int k, cw = (int)(7 * s * ts), ch = (int)(4 * s * ts), bx = (int)(x0 + 1180 * s), by = (int)(top + row_h * 0.60f * s);
++					for (k = 0; k < 7; k++) {
++						int q = (int)r->bar - 4 * k, j;
++						if (q < 0) q = 0;
++						if (q > 4) q = 4;
++						fill(px, w, h, bx + k * (cw + 2), by, bx + k * (cw + 2) + cw, by + ch, 90, 90, 90, 160);
++						for (j = 0; j < q; j++) fill(px, w, h, bx + k * (cw + 2) + j * cw / 4, by, bx + k * (cw + 2) + (j + 1) * cw / 4, by + ch, 255, 255, 255, 220);
++					}
 +				}
 +			}
++			ry += row_h;
 +		}
-+		ry += 28;
-+	}
 +	}
 +	/* the footer */
 +	fill(px, w, h, 0, (int)(600 * s), w, (int)(600 * s) + (s > 1 ? 2 : 1), 200, 200, 200, 140);
 +	text(&f18, px, w, h, x0 + 104 * s, 662 * s, s * 0.9f, p->hint[0] ? p->hint : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE", 225, 225, 225, 1);
 +	text_right(&f18, px, w, h, x0 + 1200 * s, 662 * s, s * 0.9f, "ESC / F1: CLOSE", 225, 225, 225, 1);
++	xrc_menu_mouse_geom(w, h, n, mtop, mbot, mitem); /* (a mouse: which row, and where) */
 +}
 diff -ruN a/runtime/xrc_theme_glyphs.h b/runtime/xrc_theme_glyphs.h
 --- a/runtime/xrc_theme_glyphs.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme_glyphs.h	2026-12-07 14:07:38.806900993 +0200
++++ b/runtime/xrc_theme_glyphs.h	2026-12-07 14:52:07.717675154 +0200
 @@ -0,0 +1,52 @@
 +/* the ASCII glyphs of the game's own font sheets ... */
 +static const TGlyph g18[94] = { /* '!' .. '~' */
@@ -903,7 +1051,7 @@ diff -ruN a/runtime/xrc_theme_glyphs.h b/runtime/xrc_theme_glyphs.h
 +#define BASE28 4991
 diff -ruN a/runtime/xrc_theme.h b/runtime/xrc_theme.h
 --- a/runtime/xrc_theme.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.h	2026-12-07 14:07:38.805900944 +0200
++++ b/runtime/xrc_theme.h	2026-12-07 14:52:07.717675154 +0200
 @@ -0,0 +1,20 @@
 +/* xrc_theme.h -- the game's own look for the in-game options page (FFXIII-2's Settings screen): its font sheets
 + * (wfnt18 body, wfnt28 title, from the HD GUI pack), its pointing-hand cursor and the row bands the Settings screen

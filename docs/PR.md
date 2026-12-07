@@ -8,6 +8,9 @@ It also opens where the game's screen does: the pause menu's (or the title's) **
 close it and the game's own Settings screen is behind, natively navigable. `F1` still opens it over the live game,
 dimmed.
 
+Every option is on one page (the row height follows the count), the mouse picks and clicks rows (right click back),
+and the sheets load at the first frame, so the old box never flashes first.
+
 The single patch is `patches/0001-settings-page.patch` in this branch; it applies to the bundle's sources
 (`runtime/...`) with `patch -p1`. New files: `runtime/xrc_theme.c`, `xrc_theme.h`, `xrc_theme_glyphs.h`. Changed:
 `runtime/xrc_menu.h` (the page struct + `xrc_menu_page`), `runtime/xrc_menu.c` (the page built from the same
