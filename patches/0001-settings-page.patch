@@ -1,0 +1,687 @@
+diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
+--- a/runtime/vk_d3d9.c	2026-12-07 10:12:18.638727623 +0200
++++ b/runtime/vk_d3d9.c	2026-12-07 10:12:18.657228442 +0200
+@@ -49,6 +49,7 @@
+ #include <stdio.h>
+ #include "xrc_env.h" /* (the environment: xrc_getenv / xrc_setenv) */
+ #include "xrc_menu.h" /* (the in-game options menu: F1) */
++#include "xrc_theme.h" /* (its drawing: the game's own Settings screen's look) */
+ #include <stdlib.h>
+ #include <string.h>
+ #include <stdarg.h>
+@@ -6412,13 +6413,14 @@
+ /* the in-game menu (xrc_menu.c) in the middle of the picture, over everything: its debug font, 9 x 9 cells -- a line a
+  * row; the box as wide as XRC_MENU_W - 4 letters always (the values change: it does not move); on Android bigger, for
+  * fingers (a 150th of the height a pixel), the rows that fit scrolled */
++static int menu_theme_drawn; /* (the game's own look drew it this frame: not the box) */
+ static void draw_menu(VkImage img) {
+ 	static XrcMenuLine ml[64];
+ 	static char pad0[XRC_MENU_W + 8];
+ 	const char *lines[64];
+ 	u32 colors[64];
+ 	int n, k, scale, max, W = (int)swap_ext.width, H = (int)swap_ext.height, cols = XRC_MENU_W - 4, bw, bh, x0, y0;
+-	if (!xrc_menu_is_open() || !ft_fmt_ok() || W < 64 || H < 64) return;
++	if (!xrc_menu_is_open() || !ft_fmt_ok() || W < 64 || H < 64 || menu_theme_drawn) return;
+ #ifdef __ANDROID__
+ 	scale = H / 150;
+ #else
+@@ -6452,9 +6454,84 @@
+ 	xrc_menu_geom(x0, y0, bw, 9 * scale, y0 + 2 * scale, W, H);
+ }
+ 
++/* the options page in the game's own look (xrc_theme.c: its Settings screen's font, bands and hand), into the back
++ * buffer before the HDR pass -- as the game's own UI is -- so HDR and the SDR picture treat it alike, and XRC_SHOT shows
++ * it. Painted and uploaded once per change (xrc_menu_version), blended over the picture by blit_draw (prog 3:
++ * premultiplied alpha). 1: it drew (the plain box then keeps out); 0: not this frame -- closed, or no game sheets */
++static Res *menu_img;
++static unsigned *menu_px;
++static u32 menu_w, menu_h;
++static unsigned menu_painted;
++static int menu_theme = -1;
++static int menu_page(Res *bb) {
++	XrcMenuPage pg;
++	VkImageBlit b;
++	if (!bb || bb->w < 64 || bb->h < 64 || !xrc_menu_is_open()) return 0;
++	if (menu_theme < 0) menu_theme = xrc_theme_ready();
++	if (!menu_theme) return 0;
++	if (!menu_img || menu_w != bb->w || menu_h != bb->h) {
++		if (menu_img) fx_retire(menu_img);
++		free(menu_px);
++		menu_img = 0; menu_px = 0; menu_w = bb->w; menu_h = bb->h;
++		menu_px = (unsigned *)malloc((size_t)menu_w * menu_h * 4);
++		if (!menu_px) return 0;
++		{
++			VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
++			VkMemoryRequirements rq;
++			menu_img = (Res *)calloc(1, sizeof *menu_img);
++			if (!menu_img) { free(menu_px); menu_px = 0; return 0; }
++			menu_img->kind = K_SURF; menu_img->d3dfmt = 21; menu_img->fmt = VK_FORMAT_R8G8B8A8_UNORM; menu_img->sw = SW(I_, I_, I_, I_);
++			menu_img->w = menu_w; menu_img->h = menu_h; menu_img->d = 1; menu_img->levels = 1; menu_img->layers = 1; menu_img->bpp_block = 4; menu_img->samples = 1;
++			ci.imageType = VK_IMAGE_TYPE_2D; ci.format = menu_img->fmt;
++			ci.extent.width = menu_w; ci.extent.height = menu_h; ci.extent.depth = 1;
++			ci.mipLevels = 1; ci.arrayLayers = 1; ci.samples = VK_SAMPLE_COUNT_1_BIT; ci.tiling = VK_IMAGE_TILING_OPTIMAL;
++			ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
++			ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++			VKC(vkCreateImage(vd, &ci, 0, &menu_img->img));
++			vkGetImageMemoryRequirements(vd, menu_img->img, &rq);
++			menu_img->mem = mem_alloc(rq, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
++			if (menu_img->mem.block < 0) die("allocating image memory", VK_ERROR_OUT_OF_DEVICE_MEMORY);
++			VKC(vkBindImageMemory(vd, menu_img->img, blocks[menu_img->mem.block].mem, menu_img->mem.off));
++			menu_img->view = make_view(menu_img, VK_IMAGE_VIEW_TYPE_2D, menu_img->sw, 0, 1, 0, 1, 0);
++			menu_img->att = (VkImageView *)calloc(1, sizeof(VkImageView));
++			menu_img->lay = VK_IMAGE_LAYOUT_UNDEFINED;
++		}
++		menu_painted = ~0u;
++	}
++	if (xrc_menu_version() != menu_painted) { /* (a change: the page painted and uploaded again) */
++		void *p;
++		VkDeviceSize off;
++		VkBufferImageCopy bc;
++		if (!xrc_menu_page(&pg)) return 0;
++		xrc_theme_paint(menu_px, (int)menu_w, (int)menu_h, &pg);
++		end_render();
++		off = ring_alloc((VkDeviceSize)menu_w * menu_h * 4, 16, &p);
++		memcpy(p, menu_px, (size_t)menu_w * menu_h * 4);
++		memset(&bc, 0, sizeof bc);
++		bc.bufferOffset = off;
++		bc.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT; bc.imageSubresource.layerCount = 1;
++		bc.imageExtent.width = menu_w; bc.imageExtent.height = menu_h; bc.imageExtent.depth = 1;
++		bq_add(menu_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL); IMG_W_XFER(menu_img); bq_go();
++		vkCmdCopyBufferToImage(cb, F->ring, menu_img->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bc);
++		menu_painted = xrc_menu_version();
++	}
++	memset(&b, 0, sizeof b);
++	b.srcSubresource.aspectMask = b.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
++	b.srcSubresource.layerCount = b.dstSubresource.layerCount = 1;
++	b.srcOffsets[1].x = (int)menu_img->w; b.srcOffsets[1].y = (int)menu_img->h; b.srcOffsets[1].z = 1;
++	b.dstOffsets[1].x = (int)bb->w; b.dstOffsets[1].y = (int)bb->h; b.dstOffsets[1].z = 1;
++	if (!blit_draw(menu_img, 0, 0, bb, 0, 0, &b, 1, 3, 0)) {
++		static int said;
++		if (!said++) xrc_log("xrc: menu: this back buffer cannot take the page (the plain box)\n");
++		menu_theme = 0;
++		return 0;
++	}
++	menu_theme_drawn = 1;
++	return 1;
++}
++
+ /* the back buffer into the swapchain image: a copy when it is the same size and format (a blit -- the scaling path --
+- * is slow on an AMD GPU: ~0.6 ms more for a 1280x720 one, as the game's own showed) */
+-static void present_copy(Res *bb, const VkImageBlit *b0, VkImage dst) {
++ * is slow on an AMD GPU: ~0.6 ms more for a 1280x720 one, as the game's own showed) */static void present_copy(Res *bb, const VkImageBlit *b0, VkImage dst) {
+ 	/* the picture stretched by one pixel more to the right and down (within the window): some systems showed a 1-pixel
+ 	 * line of blue or white along the window's right edge -- a column of the swapchain image the picture did not
+ 	 * cover. XRC_PRESENT_BLEED=0: exactly the rectangle, as before */
+@@ -6776,6 +6853,8 @@
+ 	}
+ 	hud_rt = hud_next; hud_next = 0; /* (FXAA: what next frame's HUD is drawn into -- see fxaa_copy) */
+ 	clears_flush(bb);
++	menu_theme_drawn = 0;
++	if (bb) menu_page(bb); /* (the options page in the game's own look, in the picture -- the box draws later when it is not) */
+ #ifdef __ANDROID__
+ 	touch_overlay(bb);
+ #endif
+diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
+--- a/runtime/xrc_menu.c	2026-12-07 10:12:18.638727623 +0200
++++ b/runtime/xrc_menu.c	2026-12-07 10:12:18.655698456 +0200
+@@ -478,8 +478,70 @@
+ 	pthread_mutex_unlock(&mlock);
+ 	return n;
+ }
+-void xrc_menu_geom(int x0, int y0, int w, int line_h, int top, int surf_w, int surf_h) {
++/* the page xrc_theme.c draws: the rows in sight as words and values (the plain box's lines, split) */
++static void page_row(int i, XrcMenuRow *r, int sel) {
++	const MItem *it = &items[i];
++	char v[40];
++	r->item = (short)i;
++	r->pending = (unsigned char)pending(i);
++	r->bar = 0;
++	r->kind = sel ? XRC_MR_SEL : XRC_MR_ITEM;
++	v[0] = 0;
++	switch (it->kind) {
++	case MI_HEAD: snprintf(r->label, sizeof r->label, "%s", it->label); r->value[0] = 0; r->kind = XRC_MR_HEAD; r->pending = 0; return;
++	case MI_CLOSE: snprintf(r->label, sizeof r->label, "%s", it->label); r->value[0] = 0; r->kind = XRC_MR_CLOSE; return;
++	case MI_QUIT: snprintf(r->label, sizeof r->label, "%s", it->label); snprintf(r->value, sizeof r->value, "%s", m_quit ? "PRESS AGAIN" : ""); r->kind = XRC_MR_QUIT; return;
++	case MI_SPEED: {
++		int s = __atomic_load_n(&xrc_boost_speed, __ATOMIC_ACQUIRE);
++		snprintf(r->label, sizeof r->label, "%s", it->label);
++		snprintf(r->value, sizeof r->value, "%d.%02dX", s / 100, s % 100);
++		r->bar = (unsigned char)((s - 100) / 25 < 0 ? 0 : (s - 100) / 25 > 28 ? 28 : (s - 100) / 25);
++		return;
++	}
++	case MI_BOOST: { /* (its line in the boosters' note: "+F2 INVINCIBLE ON" -- the label, the state) */
++		static const char *const keys[7] = {"F1", "F2", "F3", "F4", "F8", "F9", "F10"};
++		char osd[XRC_OSD_LINES][32], *sp;
++		int nl = xrc_osd_last(osd);
++		const char *t = keys[it->nv];
++		if (nl > it->nv + 1 && !strcmp(osd[0], "BOOSTERS")) { t = osd[it->nv + 1]; if (t[0] == '+' || t[0] == '-') t++; }
++		snprintf(r->label, sizeof r->label, "%s", t);
++		if ((sp = strrchr(r->label, ' '))) { snprintf(r->value, sizeof r->value, "%s", sp + 1); *sp = 0; }
++		return;
++	}
++	case MI_CHOICE: snprintf(v, sizeof v, "%s", it->names[choice_index(it)]); break;
++	case MI_NUM: snprintf(v, sizeof v, "%d%s", num_value(it), strstr(it->label, "NITS") ? "" : "%"); break;
++	case MI_AA: snprintf(v, sizeof v, "%s", aa_names[aa_mode()]); break;
++	}
++	snprintf(r->label, sizeof r->label, "%s", it->label);
++	snprintf(r->value, sizeof r->value, "%s", v);
++}
++int xrc_menu_page(XrcMenuPage *p) {
++	int vis[NITEMS], nvis = 0, i, k, at = -1, rows;
++	if (!xrc_menu_is_open()) return 0;
+ 	pthread_mutex_lock(&mlock);
++	fix_sel();
++	for (i = 0; i < NITEMS; i++) if (visible(&items[i])) { if (i == m_sel) at = nvis; vis[nvis++] = i; }
++	rows = XRC_MENU_PAGE_ROWS;
++	if (rows > nvis) rows = nvis;
++	if (at < m_first) m_first = at;
++	if (at >= m_first + rows) m_first = at - rows + 1;
++	if (at > 0 && items[vis[at - 1]].kind == MI_HEAD && at - 1 < m_first) m_first = at - 1;
++	if (m_first > nvis - rows) m_first = nvis - rows;
++	if (m_first < 0) m_first = 0;
++	p->n = 0; p->sel = -1; p->more_above = m_first > 0; p->more_below = m_first + rows < nvis;
++	p->section[0] = 0;
++	snprintf(p->hint, sizeof p->hint, "%s", m_src == 2 ? "TAP: CHANGE   DRAG: SCROLL" : m_src == 1 ? "A: CHANGE   B: CLOSE" : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE");
++	for (k = 0; k < nvis && k <= (at < 0 ? 0 : at); k++) if (items[vis[k]].kind == MI_HEAD) snprintf(p->section, sizeof p->section, "%s", items[vis[k]].label);
++	for (k = m_first; k < m_first + rows; k++, p->n++) {
++		page_row(vis[k], &p->row[p->n], vis[k] == m_sel);
++		m_line_item[p->n] = vis[k];
++		if (vis[k] == m_sel) p->sel = p->n;
++	}
++	m_nlines = p->n;
++	pthread_mutex_unlock(&mlock);
++	return 1;
++}
++void xrc_menu_geom(int x0, int y0, int w, int line_h, int top, int surf_w, int surf_h) {	pthread_mutex_lock(&mlock);
+ 	m_geo.x0 = x0; m_geo.y0 = y0; m_geo.w = w; m_geo.lh = line_h; m_geo.top = top; m_geo.sw = surf_w; m_geo.sh = surf_h;
+ 	pthread_mutex_unlock(&mlock);
+ }
+diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
+--- a/runtime/xrc_menu.h	2026-12-07 10:12:18.638727623 +0200
++++ b/runtime/xrc_menu.h	2026-12-07 10:12:18.639676827 +0200
+@@ -13,9 +13,26 @@
+ enum { XRC_ML_TITLE, XRC_ML_HEAD, XRC_ML_ITEM, XRC_ML_SEL, XRC_ML_ON, XRC_ML_OFF, XRC_ML_HINT, XRC_ML_SEL_ON };
+ typedef struct { char text[XRC_MENU_W]; unsigned char kind; } XrcMenuLine;
+ 
++/* ---- the page (xrc_theme.c: the game's own Settings screen's look -- the plain box above stays the fallback) ---- */
++#define XRC_MENU_PAGE_ROWS 14
++enum { XRC_MR_HEAD, XRC_MR_ITEM, XRC_MR_SEL, XRC_MR_CLOSE, XRC_MR_QUIT };
++typedef struct {
++	char label[40];  /* (the row's word: "FIELD OF VIEW", "F2 INVINCIBLE") */
++	char value[40];  /* (its right column: "100%", "ON", "2.50X"; empty for a section's or CLOSE's) */
++	unsigned char kind, pending, bar; /* (kind: XRC_MR_*; pending: at the next start; bar: the Boosters' speed 0..28, 0 none) */
++	short item;      /* (its entry in xrc_menu.c's items -- -1 for a section's) */
++} XrcMenuRow;
++typedef struct {
++	XrcMenuRow row[XRC_MENU_PAGE_ROWS];
++	int n, sel, more_above, more_below; /* (sel: the chosen row's index, -1 none) */
++	char section[40];                   /* (the chosen row's section: "GRAPHICS") */
++	char hint[72];                      /* (the footer's keys: what the last input used) */
++} XrcMenuPage;
++/* the rows in sight and the chosen one (xrc_menu.c's own; at most XRC_MENU_PAGE_ROWS); 0 while closed */
++int xrc_menu_page(XrcMenuPage *p);
++
+ int xrc_menu_is_open(void);
+-void xrc_menu_show(int on);
+-/* a key (SDL scancode): 1 -- the menu's (F1 opening it, anything while it is open but F5-F7, F11, F12) */
++void xrc_menu_show(int on);/* a key (SDL scancode): 1 -- the menu's (F1 opening it, anything while it is open but F5-F7, F11, F12) */
+ int xrc_menu_key(int scancode, int down, int repeat);
+ /* a controller's (Android: xrc_android.c) -- one step each */
+ enum { XRC_MN_UP, XRC_MN_DOWN, XRC_MN_LEFT, XRC_MN_RIGHT, XRC_MN_OK, XRC_MN_BACK };
+diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
+--- a/runtime/xrc_theme.c	1970-01-01 02:00:00.000000000 +0200
++++ b/runtime/xrc_theme.c	2026-12-07 10:12:18.639676827 +0200
+@@ -0,0 +1,373 @@
++/* xrc_theme.c -- the in-game options page in the game's own look: FINAL FANTASY XIII-2's Settings screen.
++ *
++ * The rows, the values and the keys are xrc_menu.c's (the launcher's Game Options, live); this file is the drawing:
++ * the game's own font sheets (wfnt18 for the body, wfnt28 for the title, from the HD GUI pack), its pointing-hand
++ * cursor, the row bands of its Settings screen (a light-to-black gradient on the left, black on the right, a slanted
++ * edge between them), white text with its hard shadow, the dimmed picture behind. Nothing of the game's files is
++ * copied: the sheets are decoded from the player's install when the page is first drawn (XRC_HD_DIR).
++ *
++ * The atlas is 4x the screen's font (the HD pack's: wfnt18.dds is 8192x4096), and the ASCII glyphs of each sheet sit
++ * in one line of it: the glyph tables below are that line's rectangles and advances, measured from the sheets -- no
++ * glyph bitmaps are carried. The page is painted into RGBA8 premultiplied pixels at the surface's own resolution,
++ * once per change (vk_d3d9.c caches the upload), and blended over the picture there.
++ *
++ * Without the sheets (HD textures off, or the pack not installed) xrc_theme_ready is 0 and the caller keeps the plain
++ * box. XRC_MENU_STYLE=plain forces that. */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "xrc_rt.h"
++#include "xrc_theme.h"
++
++/* ---- the glyphs of the game's sheets: '!' .. '~', the rectangle in the atlas, the advance, the ink above the
++ * baseline (the sheets' ASCII line: wfnt18 at y 2200..2320, wfnt28 at 4900..5015) ---- */
++typedef struct { unsigned short x; unsigned char w, h, adv, oy; } TGlyph;
++#include "xrc_theme_glyphs.h"
++
++typedef struct {
++	const TGlyph *g;
++	int base;          /* (the baseline's y in the atlas) */
++	int size;          /* (the design size: 18, 28 -- the sheets are 4x) */
++	int x0, x1;        /* (the ASCII line's y span in the atlas, decoded) */
++	int y0, y1;
++	unsigned *px;      /* (the decoded band: w x (y1-y0), RGBA white on black -- the black is no ink) */
++	int w, ok;
++} TFont;
++
++static TFont f18, f28;
++static int theme_state = -1;  /* (-1: not looked for; 0: not there or failed; 1: ready) */
++static int theme_said;
++static unsigned *cur_px;      /* (the cursor: the sheet's two halves joined, 234 x 128) */
++static int cur_ok;
++
++/* ---- DDS ---- */
++static unsigned dw(const unsigned char *b, int o) { return (unsigned)b[o] | (unsigned)b[o + 1] << 8 | (unsigned)b[o + 2] << 16 | (unsigned)b[o + 3] << 24; }
++static unsigned short w16(const unsigned char *b) { return (unsigned short)(b[0] | b[1] << 8); }
++static void rgb565(unsigned short c, unsigned char *r, unsigned char *g, unsigned char *b) {
++	*r = (unsigned char)((c >> 11) * 255 / 31);
++	*g = (unsigned char)(((c >> 5) & 63) * 255 / 63);
++	*b = (unsigned char)((c & 31) * 255 / 31);
++}
++/* one DXT1 block: 4x4 RGBA into out (stride 4*4) -- the 3-colour mode's index 3 transparent */
++static void dxt1_block(const unsigned char *s, unsigned char *out) {
++	unsigned short c0 = w16(s), c1 = w16(s + 2);
++	unsigned v = dw(s, 4), k;
++	unsigned char r[4], g[4], b[4], a[4];
++	rgb565(c0, &r[0], &g[0], &b[0]); rgb565(c1, &r[1], &g[1], &b[1]);
++	a[0] = a[1] = a[2] = a[3] = 255;
++	if (c0 > c1) {
++		r[2] = (unsigned char)((2 * r[0] + r[1]) / 3); g[2] = (unsigned char)((2 * g[0] + g[1]) / 3); b[2] = (unsigned char)((2 * b[0] + b[1]) / 3);
++		r[3] = (unsigned char)((r[0] + 2 * r[1]) / 3); g[3] = (unsigned char)((g[0] + 2 * g[1]) / 3); b[3] = (unsigned char)((b[0] + 2 * b[1]) / 3);
++	} else {
++		r[2] = (unsigned char)((r[0] + r[1]) / 2); g[2] = (unsigned char)((g[0] + g[1]) / 2); b[2] = (unsigned char)((b[0] + b[1]) / 2);
++		r[3] = g[3] = b[3] = 0; a[3] = 0;
++	}
++	for (k = 0; k < 16; k++) {
++		unsigned i = (v >> (2 * k)) & 3;
++		out[4 * k] = r[i]; out[4 * k + 1] = g[i]; out[4 * k + 2] = b[i]; out[4 * k + 3] = a[i];
++	}
++}
++/* a 32-bit DDS's pixel (masks from the header) as RGBA */
++static unsigned mask_scale(unsigned v, unsigned m) {
++	unsigned t = m, sh = 0;
++	if (!m) return 0;
++	while (!(t & 1u)) { t >>= 1; sh++; }
++	return (unsigned)(((unsigned long long)((v & m) >> sh) * 255) / t);
++}
++static void mask_px(const unsigned char *p, unsigned rm, unsigned gm, unsigned bm, unsigned am, unsigned char *o) {
++	unsigned v = dw(p, 0);
++	o[0] = (unsigned char)mask_scale(v, rm);
++	o[1] = (unsigned char)mask_scale(v, gm);
++	o[2] = (unsigned char)mask_scale(v, bm);
++	o[3] = (unsigned char)(am ? mask_scale(v, am) : 255);
++}
++/* the ASCII band of a sheet, from y0 to y1 (atlas pixels), as white-on-black RGBA (the black is no ink) */
++static int font_load(TFont *f, const char *path, int y0, int y1) {
++	FILE *fp;
++	long sz;
++	unsigned char *b;
++	unsigned w, h, fourcc, pff, bits, rm, gm, bm, am, by0, by1, bh, bw, x, y;
++	f->ok = 0;
++	if (!(fp = fopen(path, "rb"))) return 0;
++	fseek(fp, 0, SEEK_END); sz = ftell(fp); fseek(fp, 0, SEEK_SET);
++	if (sz < 128 || !(b = (unsigned char *)malloc((size_t)sz))) { fclose(fp); return 0; }
++	if (fread(b, 1, (size_t)sz, fp) != (size_t)sz) { fclose(fp); free(b); return 0; }
++	fclose(fp);
++	if (dw(b, 0) != 0x20534444u || dw(b, 4) != 124) { free(b); return 0; } /* ("DDS ", sizeof DDS_HEADER) */
++	h = dw(b, 12); w = dw(b, 16);
++	pff = dw(b, 80); fourcc = dw(b, 84); bits = dw(b, 88);
++	rm = dw(b, 92); gm = dw(b, 96); bm = dw(b, 100); am = dw(b, 104);
++	if (!w || !h || w > 16384 || h > 16384 || y1 > (int)h) { free(b); return 0; }
++	by0 = (unsigned)(y0 < 0 ? 0 : y0) & ~3u;
++	by1 = ((unsigned)y1 + 3u) & ~3u;
++	if (by1 > h) by1 = h;
++	bh = by1 - by0; bw = w;
++	if (!(f->px = (unsigned *)malloc((size_t)bw * bh * 4))) { free(b); return 0; }
++	f->w = (int)bw; f->y0 = (int)by0; f->y1 = (int)by1;
++	{
++		unsigned char px[64];
++		for (y = 0; y < bh; y += 4) for (x = 0; x < bw; x += 4) {
++			unsigned k;
++			if (pff & 4) { /* (DXT1: 8 bytes a block; the sheets, and the only compressed format the fonts use) */
++				const unsigned char *s = b + 128 + ((size_t)((by0 + y) / 4) * (bw / 4) + x / 4) * 8;
++				if (fourcc != 0x31545844u) { free(b); free(f->px); f->px = 0; return 0; } /* ("DXT1") */
++				dxt1_block(s, px);
++			} else if ((pff & 0x40) && bits == 32) { /* (an un-compressed sheet: A8R8G8B8 / X8R8G8B8) */
++				for (k = 0; k < 16; k++) {
++					const unsigned char *s = b + 128 + ((size_t)(by0 + y + k / 4) * bw + x + k % 4) * 4;
++					mask_px(s, rm, gm, bm, am, px + 4 * k);
++				}
++			} else { free(b); free(f->px); f->px = 0; return 0; }
++			for (k = 0; k < 16; k++) {
++				unsigned cov = px[4 * k + 3] ? (px[4 * k] > px[4 * k + 1] ? px[4 * k] : px[4 * k + 1]) : 0;
++				unsigned cov2 = px[4 * k + 2] > cov ? px[4 * k + 2] : cov;
++				f->px[(size_t)(y + k / 4) * bw + x + k % 4] = 0x00ffffffu | (unsigned)cov2 << 24;
++			}
++		}
++	}
++	free(b);
++	f->ok = 1;
++	return 1;
++}
++/* the pointing hand: the sheet's two halves (the fist at 0..122, the fingertip at 144..256) joined -- the game draws
++ * them as one 256x128 hand, the seam two pixels of the sheet's own */
++static int cursor_load(const char *path) {
++	FILE *fp;
++	long sz;
++	unsigned char *b, *o;
++	unsigned w, h, x, y, rm, gm, bm, am;
++	if (!(fp = fopen(path, "rb"))) return 0;
++	fseek(fp, 0, SEEK_END); sz = ftell(fp); fseek(fp, 0, SEEK_SET);
++	if (sz < 128 || !(b = (unsigned char *)malloc((size_t)sz))) { fclose(fp); return 0; }
++	if (fread(b, 1, (size_t)sz, fp) != (size_t)sz) { fclose(fp); free(b); return 0; }
++	fclose(fp);
++	w = dw(b, 16); h = dw(b, 12); rm = dw(b, 92); gm = dw(b, 96); bm = dw(b, 100); am = dw(b, 104);
++	if (dw(b, 0) != 0x20534444u || w != 256 || h != 256 || !(dw(b, 80) & 0x40) || dw(b, 88) != 32) { free(b); return 0; }
++	if (!(cur_px = (unsigned *)calloc((size_t)234 * 128, 4))) { free(b); return 0; }
++	o = (unsigned char *)cur_px;
++	for (y = 0; y < 128; y++) for (x = 0; x < 234; x++) {
++		unsigned sx = x < 122 ? x : x + 22;
++		unsigned char px[4];
++		mask_px(b + 128 + ((size_t)y * w + sx) * 4, rm, gm, bm, am, px);
++		o[((size_t)y * 234 + x) * 4 + 0] = px[0]; o[((size_t)y * 234 + x) * 4 + 1] = px[1]; o[((size_t)y * 234 + x) * 4 + 2] = px[2]; o[((size_t)y * 234 + x) * 4 + 3] = px[3];
++	}
++	free(b);
++	cur_ok = 1;
++	return 1;
++}
++
++/* ---- pixels ---- */
++static void blend(unsigned *px, int w, int h, int x, int y, unsigned r, unsigned g, unsigned b, unsigned a) {
++	unsigned *d, v;
++	if (x < 0 || y < 0 || x >= w || y >= h || !a) return;
++	if (a > 255) a = 255;
++	d = &px[(size_t)y * w + x];
++	v = *d;
++	{
++		unsigned dr = v & 255, dg = v >> 8 & 255, db = v >> 16 & 255, da = v >> 24;
++		unsigned ia = 255 - a;
++		dr = (r * a + dr * ia + 127) / 255; dg = (g * a + dg * ia + 127) / 255; db = (b * a + db * ia + 127) / 255; da = a + (da * ia + 127) / 255;
++		*d = (dr & 255) | (dg & 255) << 8 | (db & 255) << 16 | (da > 255 ? 255u : da) << 24;
++	}
++}
++static void fill(unsigned *px, int w, int h, int x0, int y0, int x1, int y1, unsigned r, unsigned g, unsigned b, unsigned a) {
++	int x, y;
++	if (x0 < 0) x0 = 0;
++	if (y0 < 0) y0 = 0;
++	if (x1 > w) x1 = w;
++	if (y1 > h) y1 = h;
++	for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) blend(px, w, h, x, y, r * a / 255, g * a / 255, b * a / 255, a);
++}
++
++/* ---- text ---- */
++static const TGlyph *glyph_of(const TFont *f, int c) {
++	if (c == ' ') return 0;
++	if (c < '!' || c > '~') return 0;
++	return &f->g[c - '!'];
++}
++/* the ink of a glyph rectangle averaged over a screen pixel: the sheet's 4x pixels boxed down (the HD sheets are an
++ * exact 4x of the screen's font, so at 720p a pixel is a 4x4 box) */
++static unsigned cov_at(const TFont *f, float sx, float sy, float sw, float sh) {
++	int x0 = (int)sx, y0 = (int)sy, x1 = (int)(sx + sw + 0.999f), y1 = (int)(sy + sh + 0.999f), x, y;
++	unsigned sum = 0, n = 0;
++	if (x1 <= x0) x1 = x0 + 1;
++	if (y1 <= y0) y1 = y0 + 1;
++	for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) {
++		int xx = x, yy = y;
++		if (xx < 0) xx = 0;
++		if (yy < 0) yy = 0;
++		if (xx >= f->w) xx = f->w - 1;
++		if (yy >= f->y1 - f->y0) yy = f->y1 - f->y0 - 1;
++		sum += f->px[(size_t)yy * f->w + xx] >> 24;
++		n++;
++	}
++	return n ? sum / n : 0;
++}
++/* a line of text in a sheet: x, the baseline y (design pixels), scale s (screen px a design px), color; a hard shadow
++ * one design pixel below (the game's) unless shadow is 0 */
++static void text(const TFont *f, unsigned *px, int w, int h, float x, float ybase, float s, const char *str, unsigned r, unsigned g, unsigned b, int shadow) {
++	float pen = x;
++	for (; *str; str++) {
++		const TGlyph *gl = glyph_of(f, (unsigned char)*str);
++		if (!gl) { if (*str == ' ') pen += 5.5f * s; continue; }
++		{
++			float gw = gl->w * s / 4.0f, gh = gl->h * s / 4.0f;
++			float dy = ybase - gl->oy * s / 4.0f;
++			int X = (int)(pen + 0.5f), Y = (int)(dy + 0.5f);
++			int gw2 = (int)(gw + 0.5f), gh2 = (int)(gh + 0.5f), i, j;
++			if (gw2 < 1) gw2 = 1;
++			if (gh2 < 1) gh2 = 1;
++			for (j = 0; j < gh2; j++) for (i = 0; i < gw2; i++) {
++				unsigned cov = cov_at(f, gl->x + i * 4.0f / s, (float)(f->base - gl->oy - f->y0) + j * 4.0f / s, 4.0f / s, 4.0f / s);
++				if (!cov) continue;
++				if (shadow) blend(px, w, h, X + i + (int)(0.5f * s + 0.5f), Y + j + (int)(1.0f * s + 0.5f), 0, 0, 0, cov * 200 / 255);
++				blend(px, w, h, X + i, Y + j, r, g, b, cov);
++			}
++			pen += gl->adv * s / 4.0f;
++		}
++	}
++}
++static float text_w(const TFont *f, float s, const char *str) {
++	float w = 0;
++	for (; *str; str++) {
++		const TGlyph *gl = glyph_of(f, (unsigned char)*str);
++		w += gl ? gl->adv * s / 4.0f : 5.5f * s;
++	}
++	return w;
++}
++static void text_right(const TFont *f, unsigned *px, int w, int h, float right, float ybase, float s, const char *str, unsigned r, unsigned g, unsigned b, int shadow) {
++	text(f, px, w, h, right - text_w(f, s, str), ybase, s, str, r, g, b, shadow);
++}
++static void text_center(const TFont *f, unsigned *px, int w, int h, float cx, float ybase, float s, const char *str, unsigned r, unsigned g, unsigned b, int shadow) {
++	text(f, px, w, h, cx - text_w(f, s, str) * 0.5f, ybase, s, str, r, g, b, shadow);
++}
++/* the hand, its sheet's 234x128 pixels at design x, y, 58 x 32 */
++static void cursor_draw(unsigned *px, int w, int h, float x, float y, float s) {
++	int dw_ = (int)(58 * s + 0.5f), dh = (int)(32 * s + 0.5f), i, j, X = (int)(x + 0.5f), Y = (int)(y + 0.5f);
++	if (!cur_ok || dw_ < 1 || dh < 1) return;
++	for (j = 0; j < dh; j++) for (i = 0; i < dw_; i++) {
++		float sx = i * 234.0f / dw_, sy = j * 128.0f / dh;
++		int x0 = (int)sx, y0 = (int)sy, x1 = (int)(sx + 234.0f / dw_ + 0.999f), y1 = (int)(sy + 128.0f / dh + 0.999f), xx, yy;
++		unsigned rs = 0, gs = 0, bs = 0, as = 0, n = 0;
++		if (x1 <= x0) x1 = x0 + 1;
++		if (y1 <= y0) y1 = y0 + 1;
++		for (yy = y0; yy < y1; yy++) for (xx = x0; xx < x1; xx++) {
++			unsigned v = cur_px[(size_t)(yy < 128 ? yy : 127) * 234 + (xx < 234 ? xx : 233)];
++			rs += v & 255; gs += v >> 8 & 255; bs += v >> 16 & 255; as += v >> 24; n++;
++		}
++		if (n && as) {
++			unsigned a = as / n;
++			blend(px, w, h, X + i, Y + j, (rs / n) * a / 255, (gs / n) * a / 255, (bs / n) * a / 255, a);
++		}
++	}
++}
++
++/* ---- the page ---- */
++static void band(unsigned *px, int w, int h, int top, float s, float x0, int sel) {
++	int y, x;
++	float right = x0 + 680.0f * s, slant = 24.0f * s;
++	int H = (int)(28 * s + 0.5f), T = (int)(top + 0.5f);
++	for (y = 0; y < H; y++) {
++		int g = (int)((sel ? 206.0f : 194.0f) - y * 7.9f / s);
++		int R = (int)(right - (float)y / s * 1.0f + 0.5f);
++		if (g < 0) g = 0;
++		for (x = 0; x < w; x++) {
++			if (x < R) blend(px, w, h, x, T + y, g, g, g, 255);
++			else blend(px, w, h, x, T + y, 0, 0, 0, 255);
++		}
++	}
++	(void)slant;
++	for (x = 0; x < w; x++) {
++		blend(px, w, h, x, T, sel ? 255 : 208, sel ? 255 : 208, sel ? 255 : 208, 255);
++		blend(px, w, h, x, T + 1, sel ? 220 : 190, sel ? 220 : 190, sel ? 220 : 190, 255);
++	}
++}
++
++int xrc_theme_ready(void) {
++	const char *hd = xrc_getenv("XRC_HD_DIR"), *st = xrc_getenv("XRC_MENU_STYLE");
++	char p[1200];
++	if (theme_state >= 0) return theme_state;
++	theme_state = 0;
++	if (st && !strcmp(st, "plain")) return 0;
++	if (!hd || !*hd) return 0;
++	f18.g = g18; f18.base = BASE18; f18.size = 18;
++	f28.g = g28; f28.base = BASE28; f28.size = 28;
++	snprintf(p, sizeof p, "%s/hd_textures/gui_resident/wfnt18.dds", hd);
++	if (!font_load(&f18, p, 2200, 2320)) { if (!theme_said++) xrc_log("xrc: menu: no %s: the plain box\n", p); return 0; }
++	snprintf(p, sizeof p, "%s/hd_textures/gui_resident/wfnt28.dds", hd);
++	if (!font_load(&f28, p, 4890, 5020)) { if (!theme_said++) xrc_log("xrc: menu: no %s: the plain box\n", p); xrc_theme_free(); return 0; }
++	snprintf(p, sizeof p, "%s/hd_textures/gui_resident/cursor001.dds", hd);
++	cursor_load(p);
++	theme_state = 1;
++	xrc_log("xrc: menu: the game's Settings look (%s)\n", hd);
++	return 1;
++}
++void xrc_theme_free(void) {
++	free(f18.px); f18.px = 0; f18.ok = 0;
++	free(f28.px); f28.px = 0; f28.ok = 0;
++	free(cur_px); cur_px = 0; cur_ok = 0;
++	theme_state = -1;
++}
++void xrc_theme_paint(unsigned *px, int w, int h, const XrcMenuPage *p) {
++	float s = (float)h / 720.0f, x0;
++	int i;
++	if (!xrc_theme_ready() || w < 64 || h < 64) return;
++	x0 = (w - 1280.0f * s) * 0.5f;
++	memset(px, 0, (size_t)w * h * 4);
++	fill(px, w, h, 0, 0, w, h, 0, 0, 0, 170);
++	/* the help bar: the chosen section, as the game's option help */
++	text(&f18, px, w, h, x0 + 140 * s, 70 * s, s, "HELP", 210, 210, 210, 1);
++	text(&f18, px, w, h, x0 + 220 * s, 70 * s, s, p->section[0] ? p->section : "ALBARECOMP", 235, 235, 235, 1);
++	fill(px, w, h, 0, (int)(84 * s), w, (int)(84 * s) + (s > 1 ? 2 : 1), 210, 210, 210, 150);
++	/* the title: the game's "Settings" and its subtitle */
++	text_center(&f28, px, w, h, w * 0.5f, 116 * s, s, "Settings", 255, 255, 255, 1);
++	{
++		float tw = text_w(&f18, s, "ALBARECOMP");
++		float cx = w * 0.5f;
++		text_center(&f18, px, w, h, cx, 146 * s, s, "ALBARECOMP", 225, 225, 225, 1);
++		fill(px, w, h, (int)(cx - tw * 0.5f), (int)(151 * s), (int)(cx + tw * 0.5f), (int)(151 * s) + (s > 1 ? 2 : 1), 225, 225, 225, 200);
++	}
++	/* the columns */
++	text(&f18, px, w, h, x0 + 145 * s, 162 * s, s * 0.8f, "OPTION", 220, 220, 220, 1);
++	text_right(&f18, px, w, h, x0 + 1112 * s, 162 * s, s * 0.8f, "CURRENT SETTING", 220, 220, 220, 1);
++	/* the rows (a section's title a thin line of its own: the game's small capitals) */
++	{
++	float ry = 166;
++	for (i = 0; i < p->n && i < XRC_MENU_PAGE_ROWS; i++) {
++		const XrcMenuRow *r = &p->row[i];
++		int top = (int)(ry * s + 0.5f);
++		int sel = i == p->sel;
++		if (r->kind == XRC_MR_HEAD) {
++			int x;
++			fill(px, w, h, 0, top, w, top + (int)(18 * s), 0, 0, 0, 255);
++			text(&f18, px, w, h, x0 + 145 * s, (float)top + 14 * s, s * 0.8f, r->label, 200, 200, 200, 1);
++			for (x = 0; x < w; x++) blend(px, w, h, x, top + (int)(18 * s) - 1, 110, 110, 110, 255);
++			ry += 18;
++			continue;
++		}
++		band(px, w, h, top, s, x0, sel);
++		if (sel) cursor_draw(px, w, h, x0 + 86 * s, (float)top - 3 * s, s);
++		{
++			float base = (float)top + 23 * s;
++			text(&f18, px, w, h, x0 + 145 * s, base, s, r->label, 255, 255, 255, 1);
++			if (r->value[0]) text_right(&f18, px, w, h, x0 + 1112 * s, base, s, r->value, 255, 255, 255, 1);
++			if (r->pending) text(&f18, px, w, h, x0 + 1124 * s, base, s, "*", 200, 220, 255, 1);
++			if (r->bar) { /* (the Boosters' speed: seven cells, the fill by quarters, right of the value) */
++				int k, cw = (int)(7 * s), ch = (int)(4 * s), bx = (int)(x0 + 1180 * s), by = (int)(top + 17 * s);
++				for (k = 0; k < 7; k++) {
++					int q = (int)r->bar - 4 * k, j;
++					if (q < 0) q = 0;
++					if (q > 4) q = 4;
++					fill(px, w, h, bx + k * (cw + 2), by, bx + k * (cw + 2) + cw, by + ch, 90, 90, 90, 160);
++					for (j = 0; j < q; j++) fill(px, w, h, bx + k * (cw + 2) + j * cw / 4, by, bx + k * (cw + 2) + (j + 1) * cw / 4, by + ch, 255, 255, 255, 220);
++				}
++			}
++		}
++		ry += 28;
++	}
++	}
++	/* the footer */
++	fill(px, w, h, 0, (int)(600 * s), w, (int)(600 * s) + (s > 1 ? 2 : 1), 200, 200, 200, 140);
++	text(&f18, px, w, h, x0 + 104 * s, 662 * s, s * 0.9f, p->hint[0] ? p->hint : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE", 225, 225, 225, 1);
++	text_right(&f18, px, w, h, x0 + 1200 * s, 662 * s, s * 0.9f, "ESC / F1: CLOSE", 225, 225, 225, 1);
++}
+diff -ruN a/runtime/xrc_theme_glyphs.h b/runtime/xrc_theme_glyphs.h
+--- a/runtime/xrc_theme_glyphs.h	1970-01-01 02:00:00.000000000 +0200
++++ b/runtime/xrc_theme_glyphs.h	2026-12-07 10:12:18.639676827 +0200
+@@ -0,0 +1,52 @@
++/* the ASCII glyphs of the game's own font sheets ... */
++static const TGlyph g18[94] = { /* '!' .. '~' */
++	{34,10,55,27,55}, {61,20,18,39,55}, {100,44,56,60,55}, {160,43,66,61,57}, {221,66,60,84,57}, {305,54,58,77,57}, {382,7,18,28,55}, {410,20,65,37,56}, 
++	{447,22,66,42,57}, {489,28,26,48,56}, {537,46,46,64,50}, {601,10,18,28,9}, {629,46,6,64,30}, {693,10,10,29,10}, {722,30,67,50,58}, {772,43,58,60,57}, 
++	{832,20,56,41,56}, {873,43,57,60,57}, {933,42,58,58,57}, {991,44,56,61,56}, {1052,43,56,61,55}, {1113,42,58,59,57}, {1172,44,55,61,55}, 
++	{1233,41,58,60,57}, 
++	{1293,42,58,59,57}, {1352,11,38,29,38}, {1381,10,48,32,39}, {1413,41,42,61,48}, {1474,44,25,64,39}, {1538,42,41,62,48}, {1600,41,57,62,57}, 
++	{1662,55,55,74,55}, 
++	{1736,56,55,74,55}, {1810,48,55,67,55}, {1877,50,58,69,57}, {1946,50,55,68,55}, {2014,45,54,64,55}, {2078,43,55,59,55}, {2137,54,57,73,56}, 
++	{2210,51,55,74,55}, 
++	{2284,8,55,30,55}, {2314,38,56,61,55}, {2375,51,55,71,55}, {2446,41,55,60,55}, {2506,63,55,84,55}, {2590,52,56,71,56}, {2661,54,58,73,57}, 
++	{2734,46,55,62,55}, 
++	{2796,56,58,78,57}, {2874,47,55,65,55}, {2939,48,58,64,57}, {3003,49,55,67,55}, {3070,50,56,66,55}, {3136,56,55,71,55}, {3207,71,55,89,55}, 
++	{3296,51,55,68,55}, 
++	{3364,53,55,71,55}, {3435,48,54,65,55}, {3500,23,66,40,58}, {3540,53,55,73,55}, {3613,23,66,40,58}, {3653,35,10,51,55}, {3704,35,3,53,-9}, 
++	{3757,26,11,43,55}, 
++	{3800,41,42,61,41}, {3861,43,56,63,55}, {3924,41,42,60,41}, {3984,43,56,60,55}, {4044,41,42,60,41}, {4104,37,56,56,56}, {4160,43,54,61,40}, 
++	{4221,41,55,60,55}, 
++	{4281,9,54,29,55}, {4310,24,68,42,55}, {4352,43,55,61,55}, {4413,9,55,27,55}, {4440,66,41,85,41}, {4525,41,41,59,41}, {4584,43,42,61,41}, 
++	{4645,43,54,63,41}, 
++	{4708,43,52,61,40}, {4769,29,40,51,40}, {4820,37,41,55,40}, {4875,39,52,58,51}, {4933,42,40,62,39}, {4995,45,39,64,39}, {5059,67,39,89,39}, 
++	{5148,44,40,63,39}, 
++	{5211,45,52,64,39}, {5275,40,37,58,38}, {5333,26,67,46,58}, {5379,5,65,25,57}, {5404,27,66,47,58}, {5451,28,10,47,55}, 
++};
++#define BASE18 2291
++
++static const TGlyph g28[94] = { /* '!' .. '~' */
++	{33,15,84,34,84}, {67,32,27,50,84}, {117,66,85,86,84}, {203,64,100,81,87}, {284,98,91,119,87}, {403,83,87,106,86}, {509,11,28,27,84}, 
++	{536,31,102,51,89}, 
++	{587,31,102,50,89}, {637,40,38,59,83}, {696,67,67,84,75}, {780,15,26,32,13}, {812,67,8,84,45}, {896,15,14,36,14}, {932,47,103,63,90}, 
++	{995,63,88,82,86}, 
++	{1077,31,84,55,84}, {1132,63,86,80,86}, {1212,62,88,82,86}, {1294,65,84,84,84}, {1378,65,85,81,84}, {1459,63,87,83,86}, {1542,66,83,81,83}, 
++	{1623,63,87,80,86}, 
++	{1703,63,87,82,86}, {1785,14,59,31,59}, {1816,15,72,36,59}, {1852,63,63,81,72}, {1933,66,39,84,61}, {2017,64,63,85,73}, {2102,62,87,78,87}, 
++	{2180,84,82,102,82}, 
++	{2282,83,84,103,84}, {2385,73,84,90,84}, {2475,77,87,93,86}, {2568,76,84,93,84}, {2661,66,84,83,84}, {2744,64,84,79,84}, {2823,81,88,98,86}, 
++	{2921,78,84,97,84}, 
++	{3018,14,84,34,84}, {3052,58,86,77,84}, {3129,79,84,99,84}, {3228,63,84,81,84}, {3309,95,84,112,84}, {3421,78,84,94,84}, {3515,82,88,102,86}, 
++	{3617,69,84,86,84}, 
++	{3703,85,89,106,86}, {3809,71,84,88,84}, {3897,71,88,88,86}, {3985,70,83,87,83}, {4072,76,85,94,84}, {4166,83,84,104,84}, {4270,104,84,124,84}, 
++	{4394,77,84,95,84}, 
++	{4489,81,84,101,84}, {4590,70,83,87,83}, {4677,33,103,53,90}, {4730,80,84,98,84}, {4828,33,103,53,90}, {4881,52,15,70,83}, {4951,57,5,74,-16}, 
++	{5025,37,17,56,83}, 
++	{5081,62,63,78,62}, {5159,66,85,86,84}, {5245,63,63,84,62}, {5329,66,85,84,84}, {5413,63,63,80,62}, {5493,58,86,76,86}, {5569,66,84,82,62}, 
++	{5651,63,84,82,84}, 
++	{5733,14,83,31,83}, {5764,36,104,55,83}, {5819,63,84,82,84}, {5901,14,84,30,84}, {5931,98,61,116,61}, {6047,63,61,82,61}, {6129,67,63,82,62}, 
++	{6211,66,82,86,61}, 
++	{6297,66,81,82,61}, {6379,42,61,61,61}, {6440,58,62,77,61}, {6517,56,79,74,78}, {6591,63,61,81,60}, {6672,67,60,84,60}, {6756,102,60,122,60}, 
++	{6878,65,60,82,60}, 
++	{6960,68,80,89,59}, {7049,59,59,75,59}, {7124,38,104,60,90}, {7184,7,103,25,90}, {7209,38,104,57,90}, {7266,34,14,64,84}, 
++};
++#define BASE28 4991
+diff -ruN a/runtime/xrc_theme.h b/runtime/xrc_theme.h
+--- a/runtime/xrc_theme.h	1970-01-01 02:00:00.000000000 +0200
++++ b/runtime/xrc_theme.h	2026-12-07 10:12:18.639676827 +0200
+@@ -0,0 +1,20 @@
++/* xrc_theme.h -- the game's own look for the in-game options page (FFXIII-2's Settings screen): its font sheets
++ * (wfnt18 body, wfnt28 title, from the HD GUI pack), its pointing-hand cursor and the row bands the Settings screen
++ * draws. The page's rows are xrc_menu.c's options, unchanged: only the drawing is the game's.
++ *
++ * The renderer paints RGBA8 premultiplied pixels (vk_d3d9.c uploads them and blends them over the picture, as the
++ * Android touch controls are). Without the game's font files it says so once and the caller keeps the plain box
++ * (XRC_MENU_STYLE=plain forces that too). */
++#ifndef XRC_THEME_H
++#define XRC_THEME_H
++
++#include "xrc_menu.h"
++
++/* 1: the files are there and the glyphs are built -- the caller draws the page, not the plain box */
++int xrc_theme_ready(void);
++/* the page into px (w x h, RGBA premultiplied; the whole surface: the dim, the bands, the text) */
++void xrc_theme_paint(unsigned *px, int w, int h, const XrcMenuPage *p);
++/* (tests) the loaded sheets back */
++void xrc_theme_free(void);
++
++#endif

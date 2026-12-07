@@ -1,0 +1,37 @@
+# Options: the in-game menu drawn as the game's own Settings screen
+
+The F1 menu draws FINAL FANTASY XIII-2's own Settings screen now, instead of the 5x7 debug box: the game's font
+sheets (wfnt18 / wfnt28 from the HD GUI pack), its pointing-hand cursor, its row bands, the dimmed picture behind,
+the same 1280x720 metrics. The rows, values, keys and the `.cfg` round trip are unchanged — it is still the
+launcher's Game Options, live.
+
+The single patch is `patches/0001-settings-page.patch` in this branch; it applies to the bundle's sources
+(`runtime/...`) with `patch -p1`. New files: `runtime/xrc_theme.c`, `xrc_theme.h`, `xrc_theme_glyphs.h`. Changed:
+`runtime/xrc_menu.h` (the page struct + `xrc_menu_page`), `runtime/xrc_menu.c` (the page built from the same
+`items[]`), `runtime/vk_d3d9.c` (the image, one upload per change, the blend before the HDR pass, the box skipped
+when the page drew).
+
+How it works:
+
+- The sheets are decoded from the player's own install (`XRC_HD_DIR/hd_textures/gui_resident/wfnt18.dds`,
+  `wfnt28.dds`, `cursor001.dds`), only the ASCII band. The source carries their glyph rectangles and advances only
+  (`xrc_theme_glyphs.h`): no game data, no font bitmaps.
+- The page is RGBA8 premultiplied, painted at the back buffer's resolution (once per change), uploaded through the
+  frame ring and blended by `blit_draw` (prog 3), exactly like the Android touch controls but into the picture
+  *before* the HDR pass, so HDR and SDR see it the same way and `XRC_SHOT` captures it.
+- Layout constants are measured from the game's Settings screen: 28 px rows, the 2 px light line, the left band's
+  gradient and slanted edge, label x 145, value right edge 1112, the hand at 88, the title at 116.
+- No HD pack: the old box, one log line. `XRC_MENU_STYLE=plain` forces it.
+
+Checked with a tools build under `XRC_VK_HEADLESS=1` + `XRC_SHOT` at 720p and 3840x2160: opens, Up/Down, Left/Right
+writes the `.cfg` (`XRC_STRETCH=0` seen) and `XRC_MENU_KEYS`, closes, the 4K page is sharp, the plain box still
+works, no frame cost beyond the repaint on a change. A player build (the launcher's flags, `-DXRC_NO_TOOLS`)
+boots and plays.
+
+Notes:
+
+- The bundle's `runtime/xrc_menu.c` in the installed v15 launcher does not carry the `FIELD OF VIEW` row, but the
+  v15 binary does (and the cfg has `XRC_FOV`). I left the row out of this patch; it is probably worth checking the
+  bundle build against your tree.
+- The entry is still F1. Reaching this page from the game's own pause menu means intercepting the pause scene's
+  choice list, which is Bonsai script (not a C table the way FFXIII's Airship row is). Separate change.
