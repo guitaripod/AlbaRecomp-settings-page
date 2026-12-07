@@ -1,9 +1,12 @@
 # Options: the in-game menu drawn as the game's own Settings screen
 
-The F1 menu draws FINAL FANTASY XIII-2's own Settings screen now, instead of the 5x7 debug box: the game's font
-sheets (wfnt18 / wfnt28 from the HD GUI pack), its pointing-hand cursor, its row bands, the dimmed picture behind,
-the same 1280x720 metrics. The rows, values, keys and the `.cfg` round trip are unchanged — it is still the
-launcher's Game Options, live.
+The in-game options menu draws FINAL FANTASY XIII-2's own Settings screen now, instead of the 5x7 debug box: the
+game's font sheets (wfnt18 / wfnt28 from the HD GUI pack), its pointing-hand cursor, its row bands, the same
+1280x720 metrics. The rows, values, keys and the `.cfg` round trip are unchanged.
+
+It also opens where the game's screen does: the pause menu's (or the title's) **Settings** shows the page over it;
+close it and the game's own Settings screen is behind, natively navigable. `F1` still opens it over the live game,
+dimmed.
 
 The single patch is `patches/0001-settings-page.patch` in this branch; it applies to the bundle's sources
 (`runtime/...`) with `patch -p1`. New files: `runtime/xrc_theme.c`, `xrc_theme.h`, `xrc_theme_glyphs.h`. Changed:
@@ -22,6 +25,9 @@ How it works:
 - Layout constants are measured from the game's Settings screen: 28 px rows, the 2 px light line, the left band's
   gradient and slanted edge, label x 145, value right edge 1112, the hand at 88, the title at 116.
 - No HD pack: the old box, one log line. `XRC_MENU_STYLE=plain` forces it.
+- The Settings screen's node: `[0x514de0c] + 0x9d0` (non-zero only while that screen is up; measured from dumps of
+  the title, the Load screen and the Settings screen). The controller drives the page while it is up, the game's
+  screen behind gets a neutral one, and the release lock after closing keeps the `B` from closing both.
 
 Checked with a tools build under `XRC_VK_HEADLESS=1` + `XRC_SHOT` at 720p and 3840x2160: opens, Up/Down, Left/Right
 writes the `.cfg` (`XRC_STRETCH=0` seen) and `XRC_MENU_KEYS`, closes, the 4K page is sharp, the plain box still

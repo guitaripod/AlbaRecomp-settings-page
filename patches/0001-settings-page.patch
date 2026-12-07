@@ -1,6 +1,158 @@
+diff -ruN a/runtime/hle_d3d9.c b/runtime/hle_d3d9.c
+--- a/runtime/hle_d3d9.c	2026-12-07 14:07:38.801573359 +0200
++++ b/runtime/hle_d3d9.c	2026-12-07 14:07:38.801900748 +0200
+@@ -22,6 +22,7 @@
+ #include <x86intrin.h> /* (__rdtsc) */
+ #endif
+ #include "hle_d3d9.h"
++#include "xrc_menu.h"
+ #include "xrc_mem.h"
+ 
+ #define A(i) xrc_arg(c, (i))
+@@ -1051,6 +1052,7 @@
+ #define wave_draw() do { } while (0) /* (tools only: XRC_VSC_WAVE) */
+ #endif
+ static void present(XCtx *c) {
++	xrc_menu_watch_settings(); /* (the game's own Settings screen: the options page in its place) */
+ #ifndef XRC_NO_TOOLS
+ 	sh_frame(dev.frames);
+ 	vsc_frame();
+diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
+--- a/runtime/hle_dinput.c	2026-12-07 14:07:38.802900797 +0200
++++ b/runtime/hle_dinput.c	2026-12-07 14:07:38.823208759 +0200
+@@ -13,6 +13,7 @@
+ #include <string.h>
+ #include <time.h>
+ #include "xrc_rt.h"
++#include "xrc_menu.h"
+ #ifndef __ANDROID__
+ #include "pad_db.h" /* (static const char pad_db[]: SDL_GameControllerDB, tools/pad_db.sh in ff13decomp2) */
+ #endif
+@@ -808,8 +809,10 @@
+ 	f = f < 0 ? -a : a;
+ 	return d->lo[i] + (int)((f + 1) / 2 * ((double)d->hi[i] - (double)d->lo[i]) + 0.5);
+ }
++static u32 pad_taps_pov; /* (XRC_INPUT's pA-pD, tools builds: the hat pad_state just read) */
+ static u32 pad_pov_value(void *gc) {
+-	int u = pm_button(gc, 10), dn = pm_button(gc, 11), l = pm_button(gc, 12), r = pm_button(gc, 13); /* (the Input Map's up down left right) */
++	int u = pm_button(gc, 10) || (pad_taps_pov >> 10 & 1), dn = pm_button(gc, 11) || (pad_taps_pov >> 11 & 1);
++	int l = pm_button(gc, 12) || (pad_taps_pov >> 12 & 1), r = pm_button(gc, 13) || (pad_taps_pov >> 13 & 1); /* (the Input Map's up down left right) */
+ 	int y = u - dn, x = r - l;
+ 	static const u32 ang[3][3] = {{22500, 18000, 13500}, {27000, 0xffffffffu, 9000}, {31500, 0, 4500}}; /* [y+1][x+1] */
+ 	return ang[y + 1][x + 1];
+@@ -841,12 +844,56 @@
+ 		st = 2;
+ 	}
+ }
++/* the options page is up: a neutral controller state (the game's own Settings screen behind it must not move) */
++static u32 pad_neutral(PadDev *d, u32 p, u32 n) {
++	int k;
++	if (!d->fmt) {
++		for (k = 0; k < NAXES; k++) if (4u * k + 4 <= n) M32(p + 4u * k) = (u32)((d->lo[k] + d->hi[k]) / 2);
++		if (36 <= n) M32(p + 32) = 0xffffffffu;
++		for (k = 0; k < NBUTTONS; k++) if (48u + k < n) M8(p + 48u + k) = 0;
++		return DI_OK;
++	}
++	for (k = 0; k < d->n; k++) {
++		u32 o = d->m[k].ofs;
++		switch (d->m[k].kind) {
++		case O_AXIS: if (o + 4 <= n && d->m[k].i < NAXES) M32(p + o) = (u32)((d->lo[d->m[k].i] + d->hi[d->m[k].i]) / 2); break;
++		case O_POV: case O_POV_NONE: if (o + 4 <= n) M32(p + o) = 0xffffffffu; break;
++		case O_BUTTON: if (o < n) M8(p + o) = 0; break;
++		}
++	}
++	return DI_OK;
++}
++/* the pad while the options page is up: its own up / down / left / right / confirm / back, once a press (the page is
++ * opened over the game's Settings screen: that screen must not also move) */
++static int pad_menu_primed;
++static void pad_menu_nav(PadDev *d, void *gc, u32 taps) {
++	static int vdir, hdir, a_was, b_was;
++	int y = pad_axis_value(d, gc, 1), x = pad_axis_value(d, gc, 0);
++	int up = pm_button(gc, 10), dn = pm_button(gc, 11), l = pm_button(gc, 12), r = pm_button(gc, 13);
++	int a = pm_button(gc, 0) || (taps >> 0 & 1), b = pm_button(gc, 1) || (taps >> 1 & 1);
++	int lo_y = d->lo[1] + (d->hi[1] - d->lo[1]) / 4, hi_y = d->lo[1] + 3 * (d->hi[1] - d->lo[1]) / 4;
++	int lo_x = d->lo[0] + (d->hi[0] - d->lo[0]) / 4, hi_x = d->lo[0] + 3 * (d->hi[0] - d->lo[0]) / 4;
++	int nd = up || y < lo_y ? -1 : dn || y > hi_y ? 1 : 0;
++	int nx = l || x < lo_x ? -1 : r || x > hi_x ? 1 : 0;
++	if (!pad_menu_primed) { /* (just opened: what is held now is not a press -- the A that opened the game's screen) */
++		pad_menu_primed = 1;
++		vdir = nd; hdir = nx; a_was = a; b_was = b;
++		return;
++	}
++	if (nd && nd != vdir) xrc_menu_nav(nd < 0 ? XRC_MN_UP : XRC_MN_DOWN);
++	if (nx && nx != hdir) xrc_menu_nav(nx < 0 ? XRC_MN_LEFT : XRC_MN_RIGHT);
++	vdir = nd; hdir = nx;
++	if (a && !a_was) xrc_menu_nav(XRC_MN_OK);
++	if (b && !b_was) xrc_menu_nav(XRC_MN_BACK);
++	a_was = a; b_was = b;
++}
+ /* GetDeviceState for a controller: DIERR_INPUTLOST once it is unplugged */
+ static u32 pad_state(u32 self, u32 n, u32 p) {
+ 	PadDev *d = pad_dev(self);
+ 	int slot = (int)M32(self + 12), k;
+ 	void *gc = slot >= 0 && slot < NPAD ? pads[slot].gc : 0;
+ 	u32 taps = xrc_pad_taps;
++	pad_taps_pov = taps;
+ 	if (pad_ok > 0) P_GameControllerUpdate();
+ 	if (pad_virt) {
+ 		static u32 was;
+@@ -856,6 +903,23 @@
+ 		P_GameControllerUpdate();
+ 	}
+ 	xrc_pad_taps = 0;
++	{
++		static int was_open, lockout;
++		if (xrc_menu_is_open()) { /* (the options page: its navigation, and a neutral pad for the game) */
++			was_open = 1;
++			pad_menu_nav(d, gc, taps);
++			return pad_neutral(d, p, n);
++		}
++		if (was_open) { was_open = 0; lockout = 1; } /* (closed: until the key that closed it is let go, the game's screen behind takes nothing) */
++		if (lockout) {
++			int k, busy = taps != 0;
++			for (k = 0; k < NBUTTONS && !busy; k++) busy = pm_button(gc, k);
++			if (!busy) { int y = pad_axis_value(d, gc, 1); busy = y < d->lo[1] + (d->hi[1] - d->lo[1]) / 4 || y > d->lo[1] + 3 * (d->hi[1] - d->lo[1]) / 4; }
++			if (!busy) lockout = 0;
++			else return pad_neutral(d, p, n);
++		}
++	}
++	pad_menu_primed = 0;
+ 	pad_flap();
+ 	if (!gc || !P_GameControllerGetAttached(gc)) {
+ 		/* (the controller gone -- a flaky one drops out and comes back: the game keeps reading this device and need not
+diff -ruN a/runtime/hle_user32.c b/runtime/hle_user32.c
+--- a/runtime/hle_user32.c	2026-12-07 14:07:38.803900846 +0200
++++ b/runtime/hle_user32.c	2026-12-07 14:07:38.823794994 +0200
+@@ -11,6 +11,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include "xrc_rt.h"
++#include "xrc_menu.h"
+ 
+ #define A(i) xrc_arg(c, (i))
+ #define RET(v, n) do { c->eax = (u32)(v); xrc_stdcall_ret(c, (n)); return; } while (0)
+@@ -571,6 +572,7 @@
+ void xrc_user32_mouse_move(int dx, int dy, int cx, int cy) {
+ 	int x, y;
+ 	u32 h;
++	if (xrc_menu_is_open()) return; /* (the options page: the game's screen behind it takes no mouse) */
+ 	if (cursor_count >= 0 && cx >= 0 && (h = mouse_wnd(&x, &y))) { cur_x += cx - x; cur_y += cy - y; }
+ 	else { static float ax, ay; cur_x += xrc_mouse_scale(dx, &ax); cur_y += xrc_mouse_scale(dy, &ay); } /* (relative: the mouse look -- XRC_MOUSE_SENS) */
+ 	if (xrc_tool_env("XRC_TRACE_INPUT")) { static int n; if (n++ < 40) fprintf(stderr, "xrc: input: mouse move d %d,%d pointer %d,%d (ShowCursor count %d, mouse look %d) -> cursor %d,%d\n", dx, dy, cx, cy, cursor_count, xrc_user32_mouse_look(), cur_x, cur_y); }
+@@ -580,7 +582,8 @@
+ 	static const u32 bit[6] = {0, 1, 0x10, 2, 0x20, 0x40}, msg[6] = {0, 0x201, 0x207, 0x204, 0x20b, 0x20b};
+ 	int x, y;
+ 	u32 h;
+-	if (b < 1 || b > 5) return;
++	if (b < 1 || b > 5 || xrc_menu_is_open()) return;
++
+ 	if (down) mouse_mk |= bit[b]; else mouse_mk &= ~bit[b];
+ 	if ((h = mouse_wnd(&x, &y))) post(h, msg[b] + (down ? 0u : 1u), mk_keys() | (b >= 4 ? (u32)(b - 3) << 16 : 0u), xy(x, y));
+ 	if (xrc_tool_env("XRC_TRACE_INPUT")) fprintf(stderr, "xrc: input: mouse button %d %s -> message %#x to window %08x at %d,%d\n", b, down ? "down" : "up", msg[b] + (down ? 0u : 1u), h, x, y);
 diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
---- a/runtime/vk_d3d9.c	2026-12-07 10:12:18.638727623 +0200
-+++ b/runtime/vk_d3d9.c	2026-12-07 10:12:18.657228442 +0200
+--- a/runtime/vk_d3d9.c	2026-12-07 14:07:38.797900553 +0200
++++ b/runtime/vk_d3d9.c	2026-12-07 14:07:38.821189002 +0200
 @@ -49,6 +49,7 @@
  #include <stdio.h>
  #include "xrc_env.h" /* (the environment: xrc_getenv / xrc_setenv) */
@@ -122,13 +274,94 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  	touch_overlay(bb);
  #endif
 diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
---- a/runtime/xrc_menu.c	2026-12-07 10:12:18.638727623 +0200
-+++ b/runtime/xrc_menu.c	2026-12-07 10:12:18.655698456 +0200
-@@ -478,8 +478,70 @@
+--- a/runtime/xrc_menu.c	2026-12-07 14:07:38.793900357 +0200
++++ b/runtime/xrc_menu.c	2026-12-07 14:07:38.818953357 +0200
+@@ -108,6 +108,7 @@
+ 
+ static pthread_mutex_t mlock = PTHREAD_MUTEX_INITIALIZER;
+ static volatile int m_open;
++static int m_auto, m_suppress, m_settings_up; /* (m_auto: this open is the game's Settings screen's; m_suppress: it was closed -- not again until that screen's own is) */
+ static int m_sel = -1, m_first, m_rows = 1, m_src; /* (m_src: what was used last -- 0 keys, 1 a controller, 2 touch) */
+ static unsigned m_ver;
+ static char *m_start[NITEMS]; /* (MF_NEXT: the value the game started with -- '*' while it differs) */
+@@ -288,6 +289,12 @@
+ 	free(out);
+ }
+ 
++/* closing: the next automatic open waits until the game's own Settings screen has closed too */
++static void menu_close_locked(void) {
++	m_open = 0;
++	m_quit = 0;
++	if (m_auto) { m_auto = 0; m_suppress = 1; }
++}
+ /* ---------------------------------------------------------------------------------------- changes */
+ static void change(int i, int d) { /* (d: -1 / +1; mlock held) */
+ 	MItem *it = &items[i];
+@@ -321,7 +328,7 @@
+ 		__atomic_fetch_or(&xrc_boost_press, 1u << it->nv, __ATOMIC_SEQ_CST);
+ 		return;
+ 	} else if (it->kind == MI_CLOSE) {
+-		m_open = 0;
++		menu_close_locked();
+ 		return;
+ 	} else if (it->kind == MI_QUIT) {
+ 		m_quit = d < 0 ? 0 : m_quit ? 2 : 1; /* (left: not asked) */
+@@ -349,10 +356,12 @@
+ 	xrc_exit_now(0);
+ }
+ int xrc_menu_is_open(void) { return __atomic_load_n(&m_open, __ATOMIC_ACQUIRE); }
++int xrc_menu_over_settings(void) { return __atomic_load_n(&m_open, __ATOMIC_ACQUIRE) && __atomic_load_n(&m_auto, __ATOMIC_ACQUIRE); }
+ void xrc_menu_show(int on) {
+ 	pthread_mutex_lock(&mlock);
+ 	init_once();
+ 	if (on && !m_open) { fix_sel(); xrc_log("xrc: menu: open\n"); }
++	if (!on && m_auto) { m_auto = 0; __atomic_store_n(&m_suppress, 1, __ATOMIC_RELEASE); } /* (closed: the game's own Settings screen is what shows) */
+ 	m_quit = 0;
+ 	__atomic_store_n(&m_open, on ? 1 : 0, __ATOMIC_RELEASE);
+ 	m_touch.down = 0;
+@@ -369,7 +378,7 @@
+ 		case XRC_MN_DOWN: move(1); break;
+ 		case XRC_MN_LEFT: change(m_sel, -1); break;
+ 		case XRC_MN_RIGHT: case XRC_MN_OK: change(m_sel, 1); break;
+-		case XRC_MN_BACK: m_open = 0; m_quit = 0; break;
++		case XRC_MN_BACK: menu_close_locked(); break;
+ 		}
+ 	}
+ 	m_ver++;
+@@ -406,7 +415,7 @@
+ 	case 80: change(m_sel, -1); break;
+ 	case 79: change(m_sel, 1); break;
+ 	case 40: case 88: case 44: if (!repeat) change(m_sel, 1); break;
+-	case 41: case 42: if (!repeat) { m_open = 0; m_quit = 0; } break;
++	case 41: case 42: if (!repeat) menu_close_locked(); break;
+ 	}
+ 	m_ver++;
+ 	pthread_mutex_unlock(&mlock);
+@@ -478,8 +487,91 @@
  	pthread_mutex_unlock(&mlock);
  	return n;
  }
 -void xrc_menu_geom(int x0, int y0, int w, int line_h, int top, int surf_w, int surf_h) {
++/* The game's own Settings screen, in the page's place: the GUI manager's [0x514de0c], its +0x9d0 the Settings window's
++ * node while that screen is up (0 at the title and in the Load screen; measured from memory dumps of all three). While
++ * it is up the page opens; closing the page leaves the game's screen behind, and only once that screen is closed (its
++ * node gone) does the next one open the page again. Called from the renderer's present, once a frame. */
++void xrc_menu_watch_settings(void) {
++	static int seen;
++	u32 gm = M32(0x514de0cu);
++	int up = gm >= 0x10000u && gm < 0xfff00000u && M32(gm + 0x9d0u) != 0;
++	__atomic_store_n(&m_settings_up, up, __ATOMIC_RELEASE);
++	if (!up) {
++		if (seen) { seen = 0; __atomic_store_n(&m_suppress, 0, __ATOMIC_RELEASE); }
++		if (__atomic_load_n(&m_auto, __ATOMIC_ACQUIRE) && xrc_menu_is_open()) xrc_menu_show(0); /* (the game's screen closed under it) */
++		return;
++	}
++	if (!seen) { seen = 1; __atomic_store_n(&m_suppress, 0, __ATOMIC_RELEASE); }
++	if (__atomic_load_n(&m_suppress, __ATOMIC_ACQUIRE) || xrc_menu_is_open()) return;
++	__atomic_store_n(&m_auto, 1, __ATOMIC_RELEASE);
++	xrc_menu_show(1);
++	xrc_log("xrc: menu: open (the game's Settings screen)\n");
++}
 +/* the page xrc_theme.c draws: the rows in sight as words and values (the plain box's lines, split) */
 +static void page_row(int i, XrcMenuRow *r, int sel) {
 +	const MItem *it = &items[i];
@@ -181,6 +414,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 +	if (m_first < 0) m_first = 0;
 +	p->n = 0; p->sel = -1; p->more_above = m_first > 0; p->more_below = m_first + rows < nvis;
 +	p->section[0] = 0;
++	p->opaque = (unsigned char)__atomic_load_n(&m_settings_up, __ATOMIC_ACQUIRE); /* (the game's own Settings screen behind: covered) */
 +	snprintf(p->hint, sizeof p->hint, "%s", m_src == 2 ? "TAP: CHANGE   DRAG: SCROLL" : m_src == 1 ? "A: CHANGE   B: CLOSE" : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE");
 +	for (k = 0; k < nvis && k <= (at < 0 ? 0 : at); k++) if (items[vis[k]].kind == MI_HEAD) snprintf(p->section, sizeof p->section, "%s", items[vis[k]].label);
 +	for (k = m_first; k < m_first + rows; k++, p->n++) {
@@ -197,9 +431,9 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  	pthread_mutex_unlock(&mlock);
  }
 diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
---- a/runtime/xrc_menu.h	2026-12-07 10:12:18.638727623 +0200
-+++ b/runtime/xrc_menu.h	2026-12-07 10:12:18.639676827 +0200
-@@ -13,9 +13,26 @@
+--- a/runtime/xrc_menu.h	2026-12-07 14:07:38.794900406 +0200
++++ b/runtime/xrc_menu.h	2026-12-07 14:07:38.795900455 +0200
+@@ -13,9 +13,30 @@
  enum { XRC_ML_TITLE, XRC_ML_HEAD, XRC_ML_ITEM, XRC_ML_SEL, XRC_ML_ON, XRC_ML_OFF, XRC_ML_HINT, XRC_ML_SEL_ON };
  typedef struct { char text[XRC_MENU_W]; unsigned char kind; } XrcMenuLine;
  
@@ -216,10 +450,14 @@ diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
 +	XrcMenuRow row[XRC_MENU_PAGE_ROWS];
 +	int n, sel, more_above, more_below; /* (sel: the chosen row's index, -1 none) */
 +	char section[40];                   /* (the chosen row's section: "GRAPHICS") */
++	unsigned char opaque;               /* (over the game's own Settings screen: the background is black, not the dimmed picture) */
 +	char hint[72];                      /* (the footer's keys: what the last input used) */
 +} XrcMenuPage;
 +/* the rows in sight and the chosen one (xrc_menu.c's own; at most XRC_MENU_PAGE_ROWS); 0 while closed */
 +int xrc_menu_page(XrcMenuPage *p);
++/* the game's own Settings screen, into the page's place: open while it is up, closed when it is closed */
++void xrc_menu_watch_settings(void);
++int xrc_menu_over_settings(void);
 +
  int xrc_menu_is_open(void);
 -void xrc_menu_show(int on);
@@ -230,7 +468,7 @@ diff -ruN a/runtime/xrc_menu.h b/runtime/xrc_menu.h
  enum { XRC_MN_UP, XRC_MN_DOWN, XRC_MN_LEFT, XRC_MN_RIGHT, XRC_MN_OK, XRC_MN_BACK };
 diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 --- a/runtime/xrc_theme.c	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.c	2026-12-07 10:12:18.639676827 +0200
++++ b/runtime/xrc_theme.c	2026-12-07 14:07:38.804900895 +0200
 @@ -0,0 +1,373 @@
 +/* xrc_theme.c -- the in-game options page in the game's own look: FINAL FANTASY XIII-2's Settings screen.
 + *
@@ -548,7 +786,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +	if (!xrc_theme_ready() || w < 64 || h < 64) return;
 +	x0 = (w - 1280.0f * s) * 0.5f;
 +	memset(px, 0, (size_t)w * h * 4);
-+	fill(px, w, h, 0, 0, w, h, 0, 0, 0, 170);
++	fill(px, w, h, 0, 0, w, h, 0, 0, 0, p->opaque ? 255 : 170);
 +	/* the help bar: the chosen section, as the game's option help */
 +	text(&f18, px, w, h, x0 + 140 * s, 70 * s, s, "HELP", 210, 210, 210, 1);
 +	text(&f18, px, w, h, x0 + 220 * s, 70 * s, s, p->section[0] ? p->section : "ALBARECOMP", 235, 235, 235, 1);
@@ -607,7 +845,7 @@ diff -ruN a/runtime/xrc_theme.c b/runtime/xrc_theme.c
 +}
 diff -ruN a/runtime/xrc_theme_glyphs.h b/runtime/xrc_theme_glyphs.h
 --- a/runtime/xrc_theme_glyphs.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme_glyphs.h	2026-12-07 10:12:18.639676827 +0200
++++ b/runtime/xrc_theme_glyphs.h	2026-12-07 14:07:38.806900993 +0200
 @@ -0,0 +1,52 @@
 +/* the ASCII glyphs of the game's own font sheets ... */
 +static const TGlyph g18[94] = { /* '!' .. '~' */
@@ -663,7 +901,7 @@ diff -ruN a/runtime/xrc_theme_glyphs.h b/runtime/xrc_theme_glyphs.h
 +#define BASE28 4991
 diff -ruN a/runtime/xrc_theme.h b/runtime/xrc_theme.h
 --- a/runtime/xrc_theme.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.h	2026-12-07 10:12:18.639676827 +0200
++++ b/runtime/xrc_theme.h	2026-12-07 14:07:38.805900944 +0200
 @@ -0,0 +1,20 @@
 +/* xrc_theme.h -- the game's own look for the in-game options page (FFXIII-2's Settings screen): its font sheets
 + * (wfnt18 body, wfnt28 title, from the HD GUI pack), its pointing-hand cursor and the row bands the Settings screen

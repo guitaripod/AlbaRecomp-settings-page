@@ -1,11 +1,25 @@
 # AlbaRecomp: the options page in the game's own Settings look
 
-The in-game options menu (F1) no longer draws a debug-font box: it draws FINAL FANTASY XIII-2's own Settings
-screen — its font sheets (`wfnt18`, `wfnt28` from the HD GUI pack), its pointing-hand cursor, its row bands, the
-dimmed picture behind, the same metrics as the real screen. The rows, values and keys are unchanged: it is the
-launcher's Game Options, live, still written back to `AlbaRecomp.cfg` for the launcher.
+The in-game options menu no longer draws a debug-font box: it draws FINAL FANTASY XIII-2's own Settings screen —
+its font sheets (`wfnt18`, `wfnt28` from the HD GUI pack), its pointing-hand cursor, its row bands, the same
+metrics as the real screen. The rows, values and keys are unchanged: it is the launcher's Game Options, live, still
+written back to `AlbaRecomp.cfg` for the launcher.
 
-![the page at 3840x2160, shown at 1280x720](docs/settings-page-4k.png)
+**And it opens where the game's own Settings screen does**: the pause menu (or the title's) → **Settings**, and the
+options page takes that screen's place over it. Close it (`B` / Esc) and the game's own Settings screen is what is
+left — its camera, subtitles, difficulty — natively navigable. `F1` still opens the page over the live game (the
+picture dimmed behind it).
+
+![the page over the game's own Settings screen](docs/settings-page-settings-screen.png)
+
+## The entry
+
+The game's Settings screen is seen in the GUI manager: `[0x514de0c] + 0x9d0` is the Settings window's node while
+that screen is up, and 0 at the title and in the Load screen (measured from memory dumps of all three). While it is
+up the page opens in its place; closing the page leaves that screen behind, and only once it is closed does the next
+Settings open the page again. While the page is up the controller is the page's (up/down/left/right/confirm/back)
+and the game's screen behind gets a neutral one, with a short release lock after closing so the `B` that closed the
+page does not also close the screen behind it.
 
 ## What it draws
 
@@ -34,10 +48,14 @@ The runtime lives in the launcher's `bundle.bin`, not in this repository. `patch
 to the bundle's source tree (`runtime/...`) with `patch -p1`:
 
 - new: `runtime/xrc_theme.c`, `runtime/xrc_theme.h`, `runtime/xrc_theme_glyphs.h`
-- `runtime/xrc_menu.h`: the page's rows (`XrcMenuPage`) and `xrc_menu_page`
-- `runtime/xrc_menu.c`: the page built from the same `items[]` (section, label, value, pending, speed bar)
+- `runtime/xrc_menu.h`: the page's rows (`XrcMenuPage`), `xrc_menu_page`, `xrc_menu_watch_settings`
+- `runtime/xrc_menu.c`: the page built from the same `items[]` (section, label, value, pending, speed bar), the
+  game's Settings screen's watcher
 - `runtime/vk_d3d9.c`: the image, the upload once per change, the blend before the HDR pass, the box skipped when
   the page drew
+- `runtime/hle_d3d9.c`: the watcher, once a frame
+- `runtime/hle_dinput.c`: the controller's navigation of the page and the neutral one the game's screen gets
+- `runtime/hle_user32.c`: the mouse taken away from the game's screen while the page is up
 
 ## Build and test
 
@@ -56,6 +74,6 @@ returns the old box, which draws into the swap chain image after the HDR pass, a
 
 ## Still open
 
-- The entry is still the F1 key. Opening it from the game's own pause menu needs the menu's scene/selection
-  intercepted (XIII-2's menus are Bonsai script, not a C table the way FFXIII's are).
-- The page needs the HD GUI pack for the game's font and cursor; without it the box is drawn.
+- The page needs the HD GUI pack for the game's font and cursor; without it the box is drawn (and the game's
+  Settings screen would need `XRC_MENU_STYLE=plain` to show at all — the page still takes its place).
+- The signal is XIII-2's own: an update to the game that moves the GUI manager's fields would need it re-measured.
