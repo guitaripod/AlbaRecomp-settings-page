@@ -19,7 +19,7 @@ diff -ruN a/runtime/hle_d3d9.c b/runtime/hle_d3d9.c
  	vsc_frame();
 diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
 --- a/runtime/hle_dinput.c	2026-12-07 14:07:38.802900797 +0200
-+++ b/runtime/hle_dinput.c	2026-12-07 14:07:38.823208759 +0200
++++ b/runtime/hle_dinput.c	2026-12-07 14:08:34.252229921 +0200
 @@ -13,6 +13,7 @@
  #include <string.h>
  #include <time.h>
@@ -97,7 +97,7 @@ diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
  	if (pad_ok > 0) P_GameControllerUpdate();
  	if (pad_virt) {
  		static u32 was;
-@@ -856,6 +903,23 @@
+@@ -856,6 +903,25 @@
  		P_GameControllerUpdate();
  	}
  	xrc_pad_taps = 0;
@@ -105,7 +105,9 @@ diff -ruN a/runtime/hle_dinput.c b/runtime/hle_dinput.c
 +		static int was_open, lockout;
 +		if (xrc_menu_is_open()) { /* (the options page: its navigation, and a neutral pad for the game) */
 +			was_open = 1;
++#ifndef __ANDROID__ /* (Android: xrc_android.c already maps the pad to the page) */
 +			pad_menu_nav(d, gc, taps);
++#endif
 +			return pad_neutral(d, p, n);
 +		}
 +		if (was_open) { was_open = 0; lockout = 1; } /* (closed: until the key that closed it is let go, the game's screen behind takes nothing) */
