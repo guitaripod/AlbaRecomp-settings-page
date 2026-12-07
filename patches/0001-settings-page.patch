@@ -352,7 +352,7 @@ diff -ruN a/runtime/vk_d3d9.c b/runtime/vk_d3d9.c
  #endif
 diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 --- a/runtime/xrc_menu.c	2026-12-07 14:52:07.706674615 +0200
-+++ b/runtime/xrc_menu.c	2026-12-07 14:52:07.726694580 +0200
++++ b/runtime/xrc_menu.c	2026-12-07 14:55:39.097250415 +0200
 @@ -108,6 +108,7 @@
  
  static pthread_mutex_t mlock = PTHREAD_MUTEX_INITIALIZER;
@@ -414,7 +414,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
  	}
  	m_ver++;
  	pthread_mutex_unlock(&mlock);
-@@ -478,8 +487,134 @@
+@@ -478,8 +487,135 @@
  	pthread_mutex_unlock(&mlock);
  	return n;
  }
@@ -492,7 +492,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 +	p->n = 0; p->sel = -1; p->more_above = m_first > 0; p->more_below = m_first + rows < nvis;
 +	p->section[0] = 0;
 +	p->opaque = (unsigned char)__atomic_load_n(&m_settings_up, __ATOMIC_ACQUIRE); /* (the game's own Settings screen behind: covered) */
-+	snprintf(p->hint, sizeof p->hint, "%s", m_src == 2 ? "TAP: CHANGE   DRAG: SCROLL" : m_src == 1 ? "A: CHANGE   B: CLOSE" : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE");
++	snprintf(p->hint, sizeof p->hint, "%s", m_src == 3 ? "CLICK: CHANGE   RIGHT-CLICK: BACK" : m_src == 2 ? "TAP: CHANGE   DRAG: SCROLL" : m_src == 1 ? "A: CHANGE   B: CLOSE" : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE");
 +	for (k = 0; k < nvis && k <= (at < 0 ? 0 : at); k++) if (items[vis[k]].kind == MI_HEAD) snprintf(p->section, sizeof p->section, "%s", items[vis[k]].label);
 +	for (k = m_first; k < m_first + rows; k++, p->n++) {
 +		page_row(vis[k], &p->row[p->n], vis[k] == m_sel);
@@ -520,6 +520,7 @@ diff -ruN a/runtime/xrc_menu.c b/runtime/xrc_menu.c
 +	int n, k, row = -1, item = -1, quit = 0;
 +	if (!xrc_menu_is_open()) return;
  	pthread_mutex_lock(&mlock);
++	m_src = 3;
 +	n = m_ms_n;
 +	if (n > 0 && cw > 0 && ch > 0) {
 +		float sx = x * (float)m_ms_w / (float)cw, sy = y * (float)m_ms_h / (float)ch;
