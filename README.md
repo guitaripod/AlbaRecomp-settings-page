@@ -2,8 +2,10 @@
 
 The in-game options menu no longer draws a debug-font box: it draws FINAL FANTASY XIII-2's own Settings screen —
 its font sheets (`wfnt18`, `wfnt28` from the HD GUI pack), its pointing-hand cursor, its row bands, the same
-metrics as the real screen. The rows, values and keys are unchanged: it is the launcher's Game Options, live, still
-written back to `AlbaRecomp.cfg` for the launcher.
+metrics as the real screen — with a themed icon for every option: a rounded tile in its section's colour (display
+blue, graphics violet, audio green, controls amber, cutscenes cyan, boosters red) and a white glyph, drawn in the
+engine's own code so it stays sharp at 4K. The rows, values and keys are unchanged: it is the launcher's Game
+Options, live, still written back to `AlbaRecomp.cfg` for the launcher.
 
 **And it opens where the game's own Settings screen does**: the pause menu (or the title's) → **Settings**, and the
 options page takes that screen's place over it. Close it (`B` / Esc / a right-click outside the rows) and the game's
@@ -32,6 +34,7 @@ Measured from the game's own Settings screen (1280x720 design):
 
 | part | the game's |
 |---|---|
+| icons | a 30-icon set (`XRC_IC_*`), one per option, coloured by section, drawn as vector shapes (rounded tile + glyph) |
 | title | `Settings` in `wfnt28`, the subtitle underlined |
 | help bar | `HELP` and the current section, a rule under it |
 | columns | `OPTION` left, `CURRENT SETTING` right, small capitals |

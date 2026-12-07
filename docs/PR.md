@@ -9,7 +9,9 @@ close it and the game's own Settings screen is behind, natively navigable. `F1` 
 dimmed.
 
 Every option is on one page (the row height follows the count), the mouse picks and clicks rows (right click back),
-and the sheets load at the first frame, so the old box never flashes first.
+and the sheets load at the first frame, so the old box never flashes first. Each row carries a themed icon: a
+rounded tile in its section's colour with a white glyph, drawn as shapes in `xrc_theme.c` (no image assets, sharp at
+4K).
 
 The single patch is `patches/0001-settings-page.patch` in this branch; it applies to the bundle's sources
 (`runtime/...`) with `patch -p1`. New files: `runtime/xrc_theme.c`, `xrc_theme.h`, `xrc_theme_glyphs.h`. Changed:
