@@ -31,9 +31,10 @@ How it works:
 - Layout is a card engine: sections are partitioned into contiguous columns, row height follows the count (18 to 36
   px at 1080p), labels shrink to fit.
 - No HD pack: the old box, one log line. `XRC_MENU_STYLE=plain` forces it.
-- The Settings screen's node: `[0x514de0c] + 0x9d0` (non-zero only while that screen is up; measured from dumps of
-  the title, the Load screen and the Settings screen). The controller drives the page while it is up, the game's
-  screen behind gets a neutral one, and the release lock after closing keeps the `B` from closing both.
+- The Settings screen's window: `[0x514de0c] + 0x9d0` is the in-game menu's window node and `+0x154` its mode
+  (`0xffff0101` on the Settings screen, `0xffff0100` on the Main Menu and its other screens; measured from memory
+  dumps). The controller drives the page while it is up, the game's screen behind gets a neutral one, and the release
+  lock after closing keeps the `B` from closing both.
 
 Checked with a tools build under `XRC_VK_HEADLESS=1` + `XRC_SHOT` at 720p and 3840x2160: opens, Up/Down, Left/Right
 writes the `.cfg` (`XRC_STRETCH=0` seen) and `XRC_MENU_KEYS`, closes, the 4K page is sharp, the plain box still

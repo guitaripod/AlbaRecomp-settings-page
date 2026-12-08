@@ -11,7 +11,7 @@ number with its value, the chosen option's explanation in the HELP line, and a t
 Everything is drawn in the engine's own code at the back buffer's resolution, so it stays sharp at 4K. The rows,
 values and keys are the launcher's Game Options, live, still written back to `AlbaRecomp.cfg`.
 
-**It opens where the game's own Settings screen does**: the pause menu (or the title's) -> **Settings**, and the
+**It opens where the game's own Settings screen does**: the pause menu -> **Settings**, and the
 page takes that screen's place over it, opaque. Close it (`B` / Esc / a right-click outside the rows) and the game's
 own Settings screen is what is left. `F1` still opens the page over the live game, dimmed.
 
@@ -26,10 +26,11 @@ Settings frame, so the old box never shows first.
 
 ## The entry
 
-The game's Settings screen is seen in the GUI manager: `[0x514de0c] + 0x9d0` is the Settings window's node while
-that screen is up, and 0 at the title and in the Load screen (measured from memory dumps of all three). While it is
-up the page opens in its place; closing the page leaves that screen behind, and only once it is closed does the next
-Settings open the page again. While the page is up the controller is the page's (up/down/left/right/confirm/back)
+The game's Settings screen is seen in the GUI manager: `[0x514de0c] + 0x9d0` is the in-game menu's window node and
+`+0x154` the window's mode (`0xffff0101` while the Settings screen is up, `0xffff0100` on the Main Menu and the
+menu's other screens, 0 at the title; measured from memory dumps of each). While both say Settings the page opens in
+its place; closing the page leaves that screen behind, and only once it is closed does the next Settings open the
+page again. While the page is up the controller is the page's (up/down/left/right/confirm/back)
 and the game's screen behind gets a neutral one, with a short release lock after closing so the `B` that closed the
 page does not also close the screen behind it.
 
