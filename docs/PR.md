@@ -11,8 +11,9 @@ It also opens where the game's screen does: the pause menu's (or the title's) **
 opaque, so the game's own screen is not seen first; close it and that screen is behind, natively navigable. `F1` still
 opens it over the live game, dimmed.
 
-The mouse hovers, clicks, steps and drags sliders (right click back), `PgUp`/`PgDn` (pad `LB`/`RB`) jump a section, and
-the sheets load at the first frame, so the old box never flashes first.
+The mouse draws the game's hand at the pointer (the system cursor is hidden), hovers to pick a row, the row's name only
+picks it, the switch/value changes and sliders drag (right click back); `PgUp`/`PgDn` (pad `LB`/`RB`) jump a section,
+and the sheets load at the first frame, so the old box never flashes first.
 
 The single patch is `patches/0001-settings-page.patch` in this branch; it applies to the bundle's sources
 (`runtime/...`) with `patch -p1`. New files: `runtime/xrc_theme.c`, `xrc_theme.h`, `xrc_theme_glyphs.h`. Changed:

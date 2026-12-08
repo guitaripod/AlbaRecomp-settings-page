@@ -15,9 +15,10 @@ values and keys are the launcher's Game Options, live, still written back to `Al
 page takes that screen's place over it, opaque. Close it (`B` / Esc / a right-click outside the rows) and the game's
 own Settings screen is what is left. `F1` still opens the page over the live game, dimmed.
 
-**The mouse works** (hover picks the row, a left click toggles, steps or sets a slider where it is clicked, a right
-click goes back), and so do the keyboard (`PgUp` / `PgDn` jump a section) and the pad (`LB` / `RB` jump a section,
-`A` changes, `B` closes). The sheets are read at the first frame and the page is drawn before the game's first
+**The mouse works**: the game's hand follows the pointer (the system cursor is hidden while the page is up), hover
+picks the row, a click on the row's name only picks it, the switch or the value changes, a slider is dragged, and a
+right click goes back. The keyboard (`PgUp` / `PgDn` jump a section) and the pad (`LB` / `RB` jump a section, `A`
+changes, `B` closes) work too. The sheets are read at the first frame and the page is drawn before the game's first
 Settings frame, so the old box never shows first.
 
 ![the page, 4K](docs/settings-page-4k.png)

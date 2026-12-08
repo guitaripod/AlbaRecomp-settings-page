@@ -1,6 +1,6 @@
 diff -ruN base/runtime/hle_d3d9.c fixed/runtime/hle_d3d9.c
---- a/runtime/hle_d3d9.c	2026-12-08 18:41:42.790138137 +0200
-+++ b/runtime/hle_d3d9.c	2026-12-08 18:42:24.404075082 +0200
+--- a/runtime/hle_d3d9.c	2026-12-08 19:07:21.571454030 +0200
++++ b/runtime/hle_d3d9.c	2026-12-08 19:07:21.586668137 +0200
 @@ -22,6 +22,8 @@
  #include <x86intrin.h> /* (__rdtsc) */
  #endif
@@ -21,8 +21,8 @@ diff -ruN base/runtime/hle_d3d9.c fixed/runtime/hle_d3d9.c
  	sh_frame(dev.frames);
  	vsc_frame();
 diff -ruN base/runtime/hle_dinput.c fixed/runtime/hle_dinput.c
---- a/runtime/hle_dinput.c	2026-12-08 18:41:42.792005206 +0200
-+++ b/runtime/hle_dinput.c	2026-12-08 18:42:24.405987547 +0200
+--- a/runtime/hle_dinput.c	2026-12-08 19:07:21.584160295 +0200
++++ b/runtime/hle_dinput.c	2026-12-08 19:07:21.588436524 +0200
 @@ -13,6 +13,7 @@
  #include <string.h>
  #include <time.h>
@@ -130,8 +130,8 @@ diff -ruN base/runtime/hle_dinput.c fixed/runtime/hle_dinput.c
  	if (!gc || !P_GameControllerGetAttached(gc)) {
  		/* (the controller gone -- a flaky one drops out and comes back: the game keeps reading this device and need not
 diff -ruN base/runtime/hle_user32.c fixed/runtime/hle_user32.c
---- a/runtime/hle_user32.c	2026-12-08 18:41:42.790893609 +0200
-+++ b/runtime/hle_user32.c	2026-12-08 18:42:24.404875645 +0200
+--- a/runtime/hle_user32.c	2026-12-08 19:07:21.573887340 +0200
++++ b/runtime/hle_user32.c	2026-12-08 19:07:21.587313171 +0200
 @@ -11,6 +11,7 @@
  #include <stdlib.h>
  #include <string.h>
@@ -171,8 +171,8 @@ diff -ruN base/runtime/hle_user32.c fixed/runtime/hle_user32.c
  	if ((h = mouse_wnd(&x, &y))) post(h, msg[b] + (down ? 0u : 1u), mk_keys() | (b >= 4 ? (u32)(b - 3) << 16 : 0u), xy(x, y));
  	if (xrc_tool_env("XRC_TRACE_INPUT")) fprintf(stderr, "xrc: input: mouse button %d %s -> message %#x to window %08x at %d,%d\n", b, down ? "down" : "up", msg[b] + (down ? 0u : 1u), h, x, y);
 diff -ruN base/runtime/vk_d3d9.c fixed/runtime/vk_d3d9.c
---- a/runtime/vk_d3d9.c	2026-12-08 18:41:42.792704383 +0200
-+++ b/runtime/vk_d3d9.c	2026-12-08 18:42:24.406553803 +0200
+--- a/runtime/vk_d3d9.c	2026-12-08 19:07:21.584370634 +0200
++++ b/runtime/vk_d3d9.c	2026-12-08 19:07:21.589042307 +0200
 @@ -49,6 +49,7 @@
  #include <stdio.h>
  #include "xrc_env.h" /* (the environment: xrc_getenv / xrc_setenv) */
@@ -200,7 +200,7 @@ diff -ruN base/runtime/vk_d3d9.c fixed/runtime/vk_d3d9.c
  			break;
 -		case XRC_AE_BUTTON: xrc_input_button(e.a, e.b); xrc_user32_mouse_button(e.a, e.b); break;
 +		case XRC_AE_BUTTON:
-+			if (xrc_menu_is_open()) { if (e.b) xrc_menu_mouse(e.a == 3 ? 2 : 1, (float)(menu_mx - vx0), (float)(menu_my - vy0), ww, wh); break; }
++			if (xrc_menu_is_open()) { xrc_menu_mouse(e.b ? (e.a == 3 ? 2 : 1) : 4, (float)(menu_mx - vx0), (float)(menu_my - vy0), ww, wh); break; }
 +			xrc_input_button(e.a, e.b); xrc_user32_mouse_button(e.a, e.b); break;
  		case XRC_AE_WHEEL: xrc_input_mouse(0, 0, e.a * 120); xrc_user32_mouse_wheel(e.a * 120); break;
  		case XRC_AE_FOCUS: if (!e.a) { xrc_input_release_all(); xrc_user32_mouse_release_all(); } break;
@@ -221,6 +221,22 @@ diff -ruN base/runtime/vk_d3d9.c fixed/runtime/vk_d3d9.c
  static void pump_events(void) {
  	union { unsigned type; unsigned char b[64]; int i[16]; } ev;
  	static int rel = -1, focused = 1;
+@@ -662,12 +670,12 @@
+ 	/* while the game's camera reads the cursor (mouse look: it recentres it every frame) the pointer is captured, as on
+ 	 * Windows; in menus, the title and cutscenes it is free (the window can be moved). XRC_NO_MOUSE_GRAB=1: never. */
+ 	if (SDL_SetRelativeMouseMode_) {
+-		int want = xrc_user32_mouse_look() && focused && !xrc_getenv("XRC_NO_MOUSE_GRAB");
++		int want = xrc_user32_mouse_look() && focused && !xrc_menu_is_open() && !xrc_getenv("XRC_NO_MOUSE_GRAB"); /* (the page: a free pointer) */
+ 		if (want != rel) { rel = want; SDL_SetRelativeMouseMode_(want); }
+ 	}
+-	if (SDL_ShowCursor_) { /* (the game hides the cursor with ShowCursor: over the window the system pointer is hidden too) */
++	if (SDL_ShowCursor_) { /* (the game hides the cursor with ShowCursor: over the window the system pointer is hidden too; the page draws the game's hand itself) */
+ 		static int shown = -1;
+-		int want = !xrc_user32_cursor_hidden();
++		int want = !xrc_user32_cursor_hidden() && !xrc_menu_is_open();
+ 		if (want != shown) { shown = want; SDL_ShowCursor_(want); }
+ 	}
+ 	if (SDL_GetWindowSize_) SDL_GetWindowSize_(window, &ww, &wh);
 @@ -701,10 +709,13 @@
  			xrc_input_key(ev.i[4], ev.type == 0x300);
  			break;
@@ -231,11 +247,11 @@ diff -ruN base/runtime/vk_d3d9.c fixed/runtime/vk_d3d9.c
  			xrc_user32_mouse_move(ev.i[7] * gw / ww, ev.i[8] * gh / wh, rel == 1 ? -1 : (ev.i[5] - vx0) * gw / ww, rel == 1 ? -1 : (ev.i[6] - vy0) * gh / wh);
  			break;
  		case 0x401: case 0x402: /* SDL_MOUSEBUTTONDOWN / UP: the button at 16 */
-+			if (xrc_menu_is_open()) { if (ev.type == 0x401) xrc_menu_mouse(ev.b[16] == 3 ? 2 : 1, (float)(menu_mx - vx0), (float)(menu_my - vy0), ww, wh); break; }
++			if (xrc_menu_is_open()) { xrc_menu_mouse(ev.type == 0x401 ? (ev.b[16] == 3 ? 2 : 1) : 4, (float)(menu_mx - vx0), (float)(menu_my - vy0), ww, wh); break; }
  			xrc_input_button(ev.b[16], ev.type == 0x401);
  			xrc_user32_mouse_button(ev.b[16], ev.type == 0x401);
  			break;
-@@ -5391,8 +5402,20 @@
+@@ -5391,8 +5402,29 @@
  	}
  }
  #endif
@@ -246,17 +262,26 @@ diff -ruN base/runtime/vk_d3d9.c fixed/runtime/vk_d3d9.c
  static void begin_frame(void) {
  #ifndef XRC_NO_TOOLS
 +	game_key_script();
++	{ /* XRC_MENU_MOVE=x,y,x,y,... (tools: one pointer move per frame) */
++		static const char *s; static int read;
++		if (!read) { s = xrc_tool_env("XRC_MENU_MOVE"); read = 1; }
++		if (s && *s && xrc_menu_is_open() && xrc_menu_mouse_ready()) {
++			int x, y, n = 0;
++			if (sscanf(s, "%d,%d%n", &x, &y, &n) == 2) { xrc_menu_mouse(0, (float)x, (float)y, 0, 0); s += n; if (*s == ',') s++; }
++			else s = 0;
++		}
++	}
 +	{ /* XRC_MENU_CLICK=x,y (tools: one left click on the page at that point, then done) */
 +		static const char *e; static int read, done;
 +		if (!read) { e = xrc_tool_env("XRC_MENU_CLICK"); read = 1; }
-+		if (e && !done && xrc_menu_is_open() && xrc_menu_mouse_ready()) { int x, y; if (sscanf(e, "%d,%d", &x, &y) == 2) { xrc_menu_mouse(1, (float)x, (float)y, (int)swap_ext.width, (int)swap_ext.height); done = 1; } }
++		if (e && !done && xrc_menu_is_open() && xrc_menu_mouse_ready()) { int x, y; if (sscanf(e, "%d,%d", &x, &y) == 2) { xrc_log("xrc: menu: click %d,%d\n", x, y); xrc_menu_mouse(1, (float)x, (float)y, (int)swap_ext.width, (int)swap_ext.height); xrc_menu_mouse(4, (float)x, (float)y, (int)swap_ext.width, (int)swap_ext.height); done = 1; } }
 +	}
 +#endif
 +#ifndef XRC_NO_TOOLS
  	menu_script();
  #endif
  	vk_env_poll();
-@@ -6409,13 +6432,15 @@
+@@ -6409,13 +6441,15 @@
  /* the in-game menu (xrc_menu.c) in the middle of the picture, over everything: its debug font, 9 x 9 cells -- a line a
   * row; the box as wide as XRC_MENU_W - 4 letters always (the values change: it does not move); on Android bigger, for
   * fingers (a 150th of the height a pixel), the rows that fit scrolled */
@@ -273,7 +298,7 @@ diff -ruN base/runtime/vk_d3d9.c fixed/runtime/vk_d3d9.c
  #ifdef __ANDROID__
  	scale = H / 150;
  #else
-@@ -6449,9 +6474,84 @@
+@@ -6449,9 +6483,84 @@
  	xrc_menu_geom(x0, y0, bw, 9 * scale, y0 + 2 * scale, W, H);
  }
  
@@ -360,7 +385,7 @@ diff -ruN base/runtime/vk_d3d9.c fixed/runtime/vk_d3d9.c
  	/* the picture stretched by one pixel more to the right and down (within the window): some systems showed a 1-pixel
  	 * line of blue or white along the window's right edge -- a column of the swapchain image the picture did not
  	 * cover. XRC_PRESENT_BLEED=0: exactly the rectangle, as before */
-@@ -6773,6 +6873,7 @@
+@@ -6773,6 +6882,7 @@
  	}
  	hud_rt = hud_next; hud_next = 0; /* (FXAA: what next frame's HUD is drawn into -- see fxaa_copy) */
  	clears_flush(bb);
@@ -369,8 +394,8 @@ diff -ruN base/runtime/vk_d3d9.c fixed/runtime/vk_d3d9.c
  	touch_overlay(bb);
  #endif
 diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
---- a/runtime/xrc_menu.c	2026-12-08 18:41:42.793540086 +0200
-+++ b/runtime/xrc_menu.c	2026-12-08 18:42:24.407249053 +0200
+--- a/runtime/xrc_menu.c	2026-12-08 19:07:21.585972426 +0200
++++ b/runtime/xrc_menu.c	2026-12-08 19:07:21.589688820 +0200
 @@ -5,6 +5,7 @@
  #include <stdlib.h>
  #include <string.h>
@@ -387,7 +412,17 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
  static int m_sel = -1, m_first, m_rows = 1, m_src; /* (m_src: what was used last -- 0 keys, 1 a controller, 2 touch) */
  static unsigned m_ver;
  static char *m_start[NITEMS]; /* (MF_NEXT: the value the game started with -- '*' while it differs) */
-@@ -294,6 +296,12 @@
+@@ -124,6 +126,9 @@
+ static int m_line_item[64], m_nlines;
+ static struct { int x0, y0, w, lh, top, sw, sh; } m_geo;
+ static struct { int down, drag, first0; float y0; } m_touch;
++static int m_ms_n, m_ms_w, m_ms_h, m_ms_drag = -1; /* (m_ms_drag: the slider a press is dragging) */
++static float m_ms_x, m_ms_y, m_ms_t, m_ms_px, m_ms_py; /* (the pointer, where it was, and the dragged slider's last place) */
++static XrcMenuHit m_ms_hit[XRC_MENU_PAGE_ROWS];
+ 
+ static int visible(const MItem *it) {
+ 	if ((it->flags & MF_BOOST) && !xrc_boost_on()) return 0;
+@@ -294,6 +299,13 @@
  	free(out);
  }
  
@@ -395,12 +430,13 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
 +static void menu_close_locked(void) {
 +	m_open = 0;
 +	m_quit = 0;
++	m_ms_drag = -1;
 +	if (m_auto) { m_auto = 0; m_suppress = 1; }
 +}
  /* ---------------------------------------------------------------------------------------- changes */
  static void change(int i, int d) { /* (d: -1 / +1; mlock held) */
  	MItem *it = &items[i];
-@@ -327,7 +335,7 @@
+@@ -327,7 +339,7 @@
  		__atomic_fetch_or(&xrc_boost_press, 1u << it->nv, __ATOMIC_SEQ_CST);
  		return;
  	} else if (it->kind == MI_CLOSE) {
@@ -409,7 +445,7 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
  		return;
  	} else if (it->kind == MI_QUIT) {
  		m_quit = d < 0 ? 0 : m_quit ? 2 : 1; /* (left: not asked) */
-@@ -345,6 +353,23 @@
+@@ -345,6 +357,23 @@
  		if (selectable(i)) { m_sel = i; return; }
  	}
  }
@@ -433,7 +469,7 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
  static void fix_sel(void) {
  	if (!selectable(m_sel)) { m_sel = -1; move(1); }
  }
-@@ -355,10 +380,12 @@
+@@ -355,11 +384,14 @@
  	xrc_exit_now(0);
  }
  int xrc_menu_is_open(void) { return __atomic_load_n(&m_open, __ATOMIC_ACQUIRE); }
@@ -441,12 +477,15 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
  void xrc_menu_show(int on) {
  	pthread_mutex_lock(&mlock);
  	init_once();
- 	if (on && !m_open) { fix_sel(); xrc_log("xrc: menu: open\n"); }
+-	if (on && !m_open) { fix_sel(); xrc_log("xrc: menu: open\n"); }
++	if (on && !m_open) { fix_sel(); m_src = 0; xrc_log("xrc: menu: open\n"); }
 +	if (!on && m_auto) { m_auto = 0; __atomic_store_n(&m_suppress, 1, __ATOMIC_RELEASE); } /* (closed: the game's own Settings screen is what shows) */
  	m_quit = 0;
++	if (!on) m_ms_drag = -1;
  	__atomic_store_n(&m_open, on ? 1 : 0, __ATOMIC_RELEASE);
  	m_touch.down = 0;
-@@ -375,7 +402,9 @@
+ 	m_ver++;
+@@ -375,7 +407,9 @@
  		case XRC_MN_DOWN: move(1); break;
  		case XRC_MN_LEFT: change(m_sel, -1); break;
  		case XRC_MN_RIGHT: case XRC_MN_OK: change(m_sel, 1); break;
@@ -457,7 +496,7 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
  		}
  	}
  	m_ver++;
-@@ -405,14 +434,14 @@
+@@ -405,14 +439,14 @@
  	} else switch (sc) {
  	case 82: move(-1); break;
  	case 81: move(1); break;
@@ -475,7 +514,7 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
  	}
  	m_ver++;
  	pthread_mutex_unlock(&mlock);
-@@ -484,8 +513,235 @@
+@@ -484,8 +518,267 @@
  	pthread_mutex_unlock(&mlock);
  	return n;
  }
@@ -625,13 +664,15 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
 +int xrc_menu_page(XrcMenuPage *p) {
 +	int vis[NITEMS], nvis = 0, i, k;
 +	if (!xrc_menu_is_open()) return 0;
-+	pthread_mutex_lock(&mlock);
+ 	pthread_mutex_lock(&mlock);
 +	fix_sel();
 +	for (i = 0; i < NITEMS; i++) if (visible(&items[i])) vis[nvis++] = i;
 +	if (nvis > XRC_MENU_PAGE_ROWS) nvis = XRC_MENU_PAGE_ROWS;
 +	p->n = 0; p->sel = -1; p->help[0] = 0;
 +	p->opaque = (unsigned char)__atomic_load_n(&m_settings_up, __ATOMIC_ACQUIRE); /* (the game's own Settings screen behind: covered) */
-+	snprintf(p->hint, sizeof p->hint, "%s", m_src == 3 ? "CLICK: CHANGE   RIGHT-CLICK: BACK" : m_src == 2 ? "TAP: CHANGE   DRAG: SCROLL" : m_src == 1 ? "A: CHANGE   B: CLOSE" : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE");
++	p->mouse = (unsigned char)(m_src == 3 && m_ms_n > 0);
++	p->mx = m_ms_x; p->my = m_ms_y;
++	snprintf(p->hint, sizeof p->hint, "%s", m_src == 3 ? "CLICK: SELECT / CHANGE   RIGHT-CLICK: BACK" : m_src == 2 ? "TAP: CHANGE   DRAG: SCROLL" : m_src == 1 ? "A: CHANGE   B: CLOSE" : "UP / DOWN: SELECT   LEFT / RIGHT: CHANGE");
 +	for (k = 0; k < nvis; k++, p->n++) {
 +		page_row(vis[k], &p->row[p->n], vis[k] == m_sel);
 +		m_line_item[p->n] = vis[k];
@@ -646,8 +687,6 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
 +	return 1;
 +}
 +/* ---- the mouse ---- */
-+static int m_ms_n, m_ms_w, m_ms_h;
-+static XrcMenuHit m_ms_hit[XRC_MENU_PAGE_ROWS];
 +int xrc_menu_mouse_ready(void) { return m_ms_n > 0; }
 +void xrc_menu_mouse_geom(int surf_w, int surf_h, int n, const XrcMenuHit *hit) {
 +	int k;
@@ -657,8 +696,9 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
 +	for (k = 0; k < n; k++) m_ms_hit[k] = hit[k];
 +	pthread_mutex_unlock(&mlock);
 +}
-+/* a click on a number's slider: the value at that place (the nearest step), written as change() does */
-+static void set_num_at(int i, float t) {
++/* a click on a number's slider: the value at that place (the nearest step). commit: written to the .cfg too -- a drag
++ * moves the value live and writes once, when the button is let go */
++static void set_num_at(int i, float t, int commit) {
 +	MItem *it = &items[i];
 +	char b[16];
 +	int v;
@@ -669,35 +709,66 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
 +	if (v > it->hi) v = it->hi;
 +	snprintf(b, sizeof b, "%d", v);
 +	xrc_setenv(it->key, b, 1);
-+	save_key(it->key);
-+	xrc_log("xrc: menu: %s %d (%s)\n", it->label, v, it->key);
-+	cfg_write();
++	if (commit) {
++		save_key(it->key);
++		xrc_log("xrc: menu: %s %d (%s)\n", it->label, v, it->key);
++		cfg_write();
++	}
++	m_ver++;
 +}
 +void xrc_menu_mouse(int phase, float x, float y, int cw, int ch) {
 +	int n, k, hit = -1, item = -1, quit = 0;
 +	float sx = 0, sy = 0;
 +	if (!xrc_menu_is_open()) return;
- 	pthread_mutex_lock(&mlock);
++	pthread_mutex_lock(&mlock);
 +	m_src = 3;
 +	n = m_ms_n;
-+	if (n > 0 && cw > 0 && ch > 0) {
-+		sx = x * (float)m_ms_w / (float)cw; sy = y * (float)m_ms_h / (float)ch;
-+		for (k = 0; k < n; k++) if (sy >= (float)m_ms_hit[k].y0 && sy < (float)m_ms_hit[k].y1 && sx >= (float)m_ms_hit[k].x0 && sx < (float)m_ms_hit[k].x1) { hit = k; break; }
-+		if (hit >= 0) item = m_ms_hit[hit].item;
++	{
++		float px = m_ms_x, py = m_ms_y; /* (where it was: a move repaints the pointer too) */
++		if (n > 0) {
++			if (cw > 0 && ch > 0) { sx = x * (float)m_ms_w / (float)cw; sy = y * (float)m_ms_h / (float)ch; }
++			else { sx = x; sy = y; } /* (already in the page's pixels: the tools' click) */
++			m_ms_x = sx; m_ms_y = sy; /* (the pointer, where the page paints it) */
++			for (k = 0; k < n; k++) if (sy >= (float)m_ms_hit[k].y0 && sy < (float)m_ms_hit[k].y1 && sx >= (float)m_ms_hit[k].x0 && sx < (float)m_ms_hit[k].x1) { hit = k; break; }
++			if (hit >= 0) item = m_ms_hit[hit].item;
++		}
++		m_ms_px = px; m_ms_py = py;
++	}
++	if (phase == 4) { /* (let go: a dragged slider is written once) */
++		if (m_ms_drag >= 0) { int d = m_ms_drag; m_ms_drag = -1; set_num_at(d, m_ms_t, 1); }
++		pthread_mutex_unlock(&mlock);
++		return;
 +	}
 +	if (n > 0) { /* (the theme's page: the row under the pointer) */
-+		if (item >= 0 && selectable(item)) {
-+			if (phase == 0) { if (m_sel != item) { m_sel = item; m_ver++; } }
-+			else {
-+				const XrcMenuHit *h = &m_ms_hit[hit];
-+				int in_ctl = sx >= (float)h->cx0 && sx < (float)h->cx1;
-+				m_sel = item;
-+				if (phase == 1 && items[item].kind == MI_NUM && in_ctl && h->cx1 > h->cx0) set_num_at(item, h->m1 > h->m0 ? (sx - (float)h->m0) / (float)(h->m1 - h->m0) : (sx - (float)h->cx0) / (float)(h->cx1 - h->cx0));
-+				else change(item, phase == 2 || (in_ctl && items[item].kind == MI_CHOICE && sx < (float)(h->cx0 + h->cx1) * 0.5f) ? -1 : 1);
-+				m_ver++; /* (the value and the row: painted again) */
++		if (phase == 0) { /* (moved: the row under it is chosen; a held slider follows the pointer) */
++			if (m_ms_drag >= 0) {
++				for (k = 0; k < n && m_ms_hit[k].item != m_ms_drag; k++) {}
++				if (k < n) {
++					const XrcMenuHit *h = &m_ms_hit[k];
++					m_ms_t = h->m1 > h->m0 ? (sx - (float)h->m0) / (float)(h->m1 - h->m0) : (sx - (float)h->cx0) / (float)(h->cx1 - h->cx0);
++					set_num_at(m_ms_drag, m_ms_t, 0);
++				}
++			} else if (item >= 0 && selectable(item) && m_sel != item) { m_sel = item; m_ver++; }
++			else if (sx != m_ms_px || sy != m_ms_py) m_ver++; /* (the pointer moved: the page paints it there) */
++		} else if (phase == 2) { /* (a right click: back, as B -- off a row too) */
++			menu_close_locked(); m_ver++;
++		} else if (phase == 1 && item >= 0 && selectable(item)) {
++			const XrcMenuHit *h = &m_ms_hit[hit];
++			int in_ctl = sx >= (float)h->cx0 && sx < (float)h->cx1;
++			int row_btn = items[item].kind == MI_CLOSE || items[item].kind == MI_QUIT || items[item].kind == MI_BOOST;
++			m_sel = item;
++			if (items[item].kind == MI_NUM) {
++				if (in_ctl && h->cx1 > h->cx0) {
++					m_ms_t = h->m1 > h->m0 ? (sx - (float)h->m0) / (float)(h->m1 - h->m0) : (sx - (float)h->cx0) / (float)(h->cx1 - h->cx0);
++					set_num_at(item, m_ms_t, 0);
++					m_ms_drag = item; /* (a drag edits it; the button's release writes it) */
++				} else m_ver++; /* (the row's name: chosen only) */
++			} else if (row_btn || in_ctl) { /* (a switch, a choice's value, a footer button) */
++				change(item, in_ctl && items[item].kind == MI_CHOICE && sx < (float)(h->cx0 + h->cx1) * 0.5f ? -1 : 1);
++				m_ver++;
 +				quit = m_quit == 2;
-+			}
-+		} else if (phase == 2) { menu_close_locked(); m_ver++; }
++			} else m_ver++; /* (the row's name: chosen only) */
++		}
 +		pthread_mutex_unlock(&mlock);
 +		if (quit) quit_check();
 +		return;
@@ -713,9 +784,9 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
  	pthread_mutex_unlock(&mlock);
  }
 diff -ruN base/runtime/xrc_menu.h fixed/runtime/xrc_menu.h
---- a/runtime/xrc_menu.h	2026-12-08 18:41:42.791477555 +0200
-+++ b/runtime/xrc_menu.h	2026-12-08 18:42:24.405440659 +0200
-@@ -13,12 +13,47 @@
+--- a/runtime/xrc_menu.h	2026-12-08 19:07:21.583590426 +0200
++++ b/runtime/xrc_menu.h	2026-12-08 19:07:21.587848740 +0200
+@@ -13,12 +13,49 @@
  enum { XRC_ML_TITLE, XRC_ML_HEAD, XRC_ML_ITEM, XRC_ML_SEL, XRC_ML_ON, XRC_ML_OFF, XRC_ML_HINT, XRC_ML_SEL_ON };
  typedef struct { char text[XRC_MENU_W]; unsigned char kind; } XrcMenuLine;
  
@@ -747,6 +818,8 @@ diff -ruN base/runtime/xrc_menu.h fixed/runtime/xrc_menu.h
 +	int n, sel;                         /* (sel: the chosen row's index, -1 none) */
 +	char help[100];                     /* (what the chosen row does, one sentence) */
 +	unsigned char opaque;               /* (over the game's own Settings screen: the background is black, not the dimmed picture) */
++	unsigned char mouse;                /* (the mouse moved last: the pointer is drawn at mx, my, not at the chosen row) */
++	float mx, my;                       /* (the pointer, in the surface's pixels) */
 +	char hint[72];                      /* (the footer's keys: what the last input used) */
 +} XrcMenuPage;
 +/* the rows in sight and the chosen one (xrc_menu.c's own; at most XRC_MENU_PAGE_ROWS); 0 while closed */
@@ -766,7 +839,7 @@ diff -ruN base/runtime/xrc_menu.h fixed/runtime/xrc_menu.h
  void xrc_menu_nav(int what);
  /* the lines to draw (at most max: the rows scrolled to keep the chosen one in sight); 0 while closed */
  int xrc_menu_lines(XrcMenuLine *out, int max);
-@@ -27,6 +62,16 @@
+@@ -27,6 +64,16 @@
  void xrc_menu_geom(int x0, int y0, int w, int line_h, int top, int surf_w, int surf_h);
  /* a finger (Android): phase 0 down, 1 moved, 2 up; x, y in a cw x ch window -- 1: the menu's (it is open) */
  int xrc_menu_touch(int phase, float x, float y, int cw, int ch);
@@ -785,8 +858,8 @@ diff -ruN base/runtime/xrc_menu.h fixed/runtime/xrc_menu.h
  
 diff -ruN base/runtime/xrc_theme.c fixed/runtime/xrc_theme.c
 --- a/runtime/xrc_theme.c	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.c	2026-12-08 18:42:24.407909528 +0200
-@@ -0,0 +1,950 @@
++++ b/runtime/xrc_theme.c	2026-12-08 19:07:21.590233051 +0200
+@@ -0,0 +1,957 @@
 +/* xrc_theme.c -- the in-game options page in the game's own look: FINAL FANTASY XIII-2's Settings screen.
 + *
 + * The rows, the values and the keys are xrc_menu.c's (the launcher's Game Options, live); this file is the drawing:
@@ -1689,7 +1762,7 @@ diff -ruN base/runtime/xrc_theme.c fixed/runtime/xrc_theme.c
 +						}
 +					}
 +					if (row->pending) dot(&c, ctl0 - 9, cy, 3.2f, RGB3(255, 190, 70), 255);
-+					if (sel && t_hand.px) sprite(&c, &t_hand, 0, 0, 234, 128, cx - 58, cy - rowh * 0.62f, rowh * 1.24f * 1.828f, rowh * 1.24f, 0xffffffffu, 1.0f);
++					if (sel && !p->mouse && t_hand.px) sprite(&c, &t_hand, 0, 0, 234, 128, cx - 58, cy - rowh * 0.62f, rowh * 1.24f * 1.828f, rowh * 1.24f, 0xffffffffu, 1.0f);
 +					if (nh < XRC_MENU_PAGE_ROWS) {
 +						hit[nh].x0 = (int)(c.ox + (xl < -1000.0f ? 0.0f : xl) * c.s); hit[nh].x1 = (int)(c.ox + (cx + colw) * c.s);
 +						hit[nh].y0 = (int)(c.oy + ry * c.s); hit[nh].y1 = (int)(c.oy + (ry + rowh) * c.s);
@@ -1735,11 +1808,18 @@ diff -ruN base/runtime/xrc_theme.c fixed/runtime/xrc_theme.c
 +			x = bx - 14;
 +		}
 +	}
++	if (p->mouse && t_hand.px) { /* (the game's hand at the pointer, as its own screens draw it) */
++		float mx = ((float)p->mx - c.ox) / c.s, my = ((float)p->my - c.oy) / c.s;
++		if (mx >= 0 && mx <= 1280 && my >= 0 && my <= 720) {
++			float hh = 30.0f, hw = hh * 1.828f;
++			sprite(&c, &t_hand, 0, 0, 234, 128, mx - hw + 2, my - hh * 0.5f, hw, hh, 0xffffffffu, 1.0f);
++		}
++	}
 +	xrc_menu_mouse_geom(w, h, nh, hit); /* (a mouse: which row, and where) */
 +}
 diff -ruN base/runtime/xrc_theme_glyphs.h fixed/runtime/xrc_theme_glyphs.h
 --- a/runtime/xrc_theme_glyphs.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme_glyphs.h	2026-12-08 18:42:24.409001619 +0200
++++ b/runtime/xrc_theme_glyphs.h	2026-12-08 19:07:21.591304936 +0200
 @@ -0,0 +1,52 @@
 +/* the ASCII glyphs of the game's own font sheets ... */
 +static const TGlyph g18[94] = { /* '!' .. '~' */
@@ -1795,7 +1875,7 @@ diff -ruN base/runtime/xrc_theme_glyphs.h fixed/runtime/xrc_theme_glyphs.h
 +#define BASE28 4991
 diff -ruN base/runtime/xrc_theme.h fixed/runtime/xrc_theme.h
 --- a/runtime/xrc_theme.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.h	2026-12-08 18:42:24.408547480 +0200
++++ b/runtime/xrc_theme.h	2026-12-08 19:07:21.590789253 +0200
 @@ -0,0 +1,20 @@
 +/* xrc_theme.h -- the game's own look for the in-game options page (FFXIII-2's Settings screen): its font sheets
 + * (wfnt18 body, wfnt28 title, from the HD GUI pack), its pointing-hand cursor and the row bands the Settings screen
