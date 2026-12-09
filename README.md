@@ -27,11 +27,12 @@ Settings frame, so the old box never shows first.
 
 ## The entry
 
-The game's Settings screen is seen in the GUI manager: `[0x514de0c] + 0x9d0` is the in-game menu's window node and
-`+0x154` the window's mode (`0xffff0101` while the Settings screen is up, `0xffff0100` on the Main Menu and the
-menu's other screens, 0 at the title; measured from memory dumps of each). While both say Settings the page opens in
-its place; closing the page leaves that screen behind, and only once it is closed does the next Settings open the
-page again. While the page is up the controller is the page's (up/down/left/right/confirm/back)
+The game's Settings screen is seen in the GUI manager: `[0x514de0c] + 0x9d0` is the in-game menu's window node,
+`+0x154` the window's mode (`0xffff0101` on a system window -- the Settings screen, but the item and map screens too;
+`0xffff0100` on the Main Menu and its own screens) and the node's `+0xb8` the screen's id (9 the Settings screen, 6 the
+Inventory, 7 the Datalog, 0 the Main Menu; measured from memory dumps). Only all three together open the page in its
+place; closing the page leaves that screen behind, and only once it is closed does the next Settings open the page
+again. While the page is up the controller is the page's (up/down/left/right/confirm/back)
 and the game's screen behind gets a neutral one, with a short release lock after closing so the `B` that closed the
 page does not also close the screen behind it.
 

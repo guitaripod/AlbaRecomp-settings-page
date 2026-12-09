@@ -1,6 +1,6 @@
 diff -ruN base/runtime/hle_d3d9.c fixed/runtime/hle_d3d9.c
---- a/runtime/hle_d3d9.c	2026-12-08 19:07:21.571454030 +0200
-+++ b/runtime/hle_d3d9.c	2026-12-08 19:07:21.586668137 +0200
+--- a/runtime/hle_d3d9.c	2026-12-09 07:09:52.926871270 +0200
++++ b/runtime/hle_d3d9.c	2026-12-09 07:09:52.934833224 +0200
 @@ -22,6 +22,8 @@
  #include <x86intrin.h> /* (__rdtsc) */
  #endif
@@ -21,8 +21,8 @@ diff -ruN base/runtime/hle_d3d9.c fixed/runtime/hle_d3d9.c
  	sh_frame(dev.frames);
  	vsc_frame();
 diff -ruN base/runtime/hle_dinput.c fixed/runtime/hle_dinput.c
---- a/runtime/hle_dinput.c	2026-12-08 19:07:21.584160295 +0200
-+++ b/runtime/hle_dinput.c	2026-12-08 19:07:21.588436524 +0200
+--- a/runtime/hle_dinput.c	2026-12-09 07:09:52.931165107 +0200
++++ b/runtime/hle_dinput.c	2026-12-09 07:09:52.936776659 +0200
 @@ -13,6 +13,7 @@
  #include <string.h>
  #include <time.h>
@@ -130,8 +130,8 @@ diff -ruN base/runtime/hle_dinput.c fixed/runtime/hle_dinput.c
  	if (!gc || !P_GameControllerGetAttached(gc)) {
  		/* (the controller gone -- a flaky one drops out and comes back: the game keeps reading this device and need not
 diff -ruN base/runtime/hle_user32.c fixed/runtime/hle_user32.c
---- a/runtime/hle_user32.c	2026-12-08 19:07:21.573887340 +0200
-+++ b/runtime/hle_user32.c	2026-12-08 19:07:21.587313171 +0200
+--- a/runtime/hle_user32.c	2026-12-09 07:09:52.928989343 +0200
++++ b/runtime/hle_user32.c	2026-12-09 07:09:52.935455935 +0200
 @@ -11,6 +11,7 @@
  #include <stdlib.h>
  #include <string.h>
@@ -171,8 +171,8 @@ diff -ruN base/runtime/hle_user32.c fixed/runtime/hle_user32.c
  	if ((h = mouse_wnd(&x, &y))) post(h, msg[b] + (down ? 0u : 1u), mk_keys() | (b >= 4 ? (u32)(b - 3) << 16 : 0u), xy(x, y));
  	if (xrc_tool_env("XRC_TRACE_INPUT")) fprintf(stderr, "xrc: input: mouse button %d %s -> message %#x to window %08x at %d,%d\n", b, down ? "down" : "up", msg[b] + (down ? 0u : 1u), h, x, y);
 diff -ruN base/runtime/vk_d3d9.c fixed/runtime/vk_d3d9.c
---- a/runtime/vk_d3d9.c	2026-12-08 19:07:21.584370634 +0200
-+++ b/runtime/vk_d3d9.c	2026-12-08 19:07:21.589042307 +0200
+--- a/runtime/vk_d3d9.c	2026-12-09 07:09:52.932945202 +0200
++++ b/runtime/vk_d3d9.c	2026-12-09 07:09:52.937545518 +0200
 @@ -49,6 +49,7 @@
  #include <stdio.h>
  #include "xrc_env.h" /* (the environment: xrc_getenv / xrc_setenv) */
@@ -394,8 +394,8 @@ diff -ruN base/runtime/vk_d3d9.c fixed/runtime/vk_d3d9.c
  	touch_overlay(bb);
  #endif
 diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
---- a/runtime/xrc_menu.c	2026-12-08 19:07:21.585972426 +0200
-+++ b/runtime/xrc_menu.c	2026-12-08 19:07:21.589688820 +0200
+--- a/runtime/xrc_menu.c	2026-12-09 07:09:52.934139581 +0200
++++ b/runtime/xrc_menu.c	2026-12-09 07:09:52.938310831 +0200
 @@ -5,6 +5,7 @@
  #include <stdlib.h>
  #include <string.h>
@@ -514,17 +514,18 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
  	}
  	m_ver++;
  	pthread_mutex_unlock(&mlock);
-@@ -484,8 +518,267 @@
+@@ -484,8 +518,269 @@
  	pthread_mutex_unlock(&mlock);
  	return n;
  }
 -void xrc_menu_geom(int x0, int y0, int w, int line_h, int top, int surf_w, int surf_h) {
 +/* The game's own Settings screen, in the page's place: the GUI manager's [0x514de0c]; its +0x9d0 is the in-game menu
-+ * window's node (0 in the field and at the title) and its +0x154 the window's mode: 0xffff0101 on the Settings screen,
-+ * 0xffff0100 on the Main Menu and the menu's other screens (Inventory included; measured from memory dumps). While both
-+ * say Settings the page opens; closing the page leaves the game's screen behind, and only once that screen is closed
-+ * (the mode changes back, the node gone) does the next one open the page again. Called from the renderer's present,
-+ * once a frame. */
++ * window's node (0 in the field and at the title), its +0x154 the window's mode -- 0xffff0101 on a system window, which
++ * the Settings, item and map screens all use, against 0xffff0100 on the Main Menu and the menu's own screens -- and the
++ * node's +0xb8 the screen's id: 9 the Settings screen, 6 the Inventory, 7 the Datalog, 0 the Main Menu (measured from
++ * memory dumps). Only all three together open the page; closing the page leaves the game's screen behind, and only once
++ * that screen is closed (the mode changes back, the node gone) does the next one open the page again. Called from the
++ * renderer's present, once a frame. */
 +#define SETTINGS_GONE_MS 1000
 +/* ms on the monotonic clock */
 +static long long now_ms(void) {
@@ -539,7 +540,8 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
 +	static int seen, gone_set;
 +	static long long gone_at;
 +	u32 gm = M32(0x514de0cu);
-+	int up = gm >= 0x10000u && gm < 0xfff00000u && M32(gm + 0x9d0u) != 0 && M32(gm + 0x154u) == 0xffff0101u, gone;
++	u32 node = gm >= 0x10000u && gm < 0xfff00000u ? M32(gm + 0x9d0u) : 0;
++	int up = node >= 0x400000u && node < 0xffe00000u && M32(gm + 0x154u) == 0xffff0101u && M32(node + 0xb8u) == 9u, gone;
 +	if (up) gone_set = 0;
 +	else if (!gone_set) { gone_set = 1; gone_at = now_ms(); }
 +	gone = !up && now_ms() - gone_at >= SETTINGS_GONE_MS;
@@ -784,8 +786,8 @@ diff -ruN base/runtime/xrc_menu.c fixed/runtime/xrc_menu.c
  	pthread_mutex_unlock(&mlock);
  }
 diff -ruN base/runtime/xrc_menu.h fixed/runtime/xrc_menu.h
---- a/runtime/xrc_menu.h	2026-12-08 19:07:21.583590426 +0200
-+++ b/runtime/xrc_menu.h	2026-12-08 19:07:21.587848740 +0200
+--- a/runtime/xrc_menu.h	2026-12-09 07:09:52.931031559 +0200
++++ b/runtime/xrc_menu.h	2026-12-09 07:09:52.936097371 +0200
 @@ -13,12 +13,49 @@
  enum { XRC_ML_TITLE, XRC_ML_HEAD, XRC_ML_ITEM, XRC_ML_SEL, XRC_ML_ON, XRC_ML_OFF, XRC_ML_HINT, XRC_ML_SEL_ON };
  typedef struct { char text[XRC_MENU_W]; unsigned char kind; } XrcMenuLine;
@@ -858,7 +860,7 @@ diff -ruN base/runtime/xrc_menu.h fixed/runtime/xrc_menu.h
  
 diff -ruN base/runtime/xrc_theme.c fixed/runtime/xrc_theme.c
 --- a/runtime/xrc_theme.c	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.c	2026-12-08 19:07:21.590233051 +0200
++++ b/runtime/xrc_theme.c	2026-12-09 07:09:52.938890877 +0200
 @@ -0,0 +1,957 @@
 +/* xrc_theme.c -- the in-game options page in the game's own look: FINAL FANTASY XIII-2's Settings screen.
 + *
@@ -1819,7 +1821,7 @@ diff -ruN base/runtime/xrc_theme.c fixed/runtime/xrc_theme.c
 +}
 diff -ruN base/runtime/xrc_theme_glyphs.h fixed/runtime/xrc_theme_glyphs.h
 --- a/runtime/xrc_theme_glyphs.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme_glyphs.h	2026-12-08 19:07:21.591304936 +0200
++++ b/runtime/xrc_theme_glyphs.h	2026-12-09 07:09:52.940000166 +0200
 @@ -0,0 +1,52 @@
 +/* the ASCII glyphs of the game's own font sheets ... */
 +static const TGlyph g18[94] = { /* '!' .. '~' */
@@ -1875,7 +1877,7 @@ diff -ruN base/runtime/xrc_theme_glyphs.h fixed/runtime/xrc_theme_glyphs.h
 +#define BASE28 4991
 diff -ruN base/runtime/xrc_theme.h fixed/runtime/xrc_theme.h
 --- a/runtime/xrc_theme.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/runtime/xrc_theme.h	2026-12-08 19:07:21.590789253 +0200
++++ b/runtime/xrc_theme.h	2026-12-09 07:09:52.939454987 +0200
 @@ -0,0 +1,20 @@
 +/* xrc_theme.h -- the game's own look for the in-game options page (FFXIII-2's Settings screen): its font sheets
 + * (wfnt18 body, wfnt28 title, from the HD GUI pack), its pointing-hand cursor and the row bands the Settings screen
