@@ -80,6 +80,16 @@ clang -m64 -O1 -w -march=native -flto=thin -DXRC_FRAME_LIMIT=60 ... -DXRC_NO_TOO
 clang -Wl,-S -no-pie -flto=thin -O1 -o AlbaRecomp-test @link.rsp ... libav*.a -l:libssl.so.3 -l:libcrypto.so.3 -pthread -lm -ldl
 ```
 
+## A Build restores the old watcher
+
+The launcher's Build unpacks `runtime/xrc_menu.c` from the sources embedded in `AlbaRecompLauncher_linux`, and that
+bundled revision predates `18cf34d`: a Build silently puts back the old predicate, and the page opens over the item
+and map screens again (Square, Triangle). `scripts/ensure-watcher-fix.py` restores the screen-id check before the
+file is compiled. The clang wrapper the launcher is configured with (`~/.local/share/clang-lld/clang`) runs it on
+every compiler call; it rewrites only that file's predicate, does nothing to the other sources, and fails the Build
+with a clear line if the bundled source no longer contains either form. The object is compiled with the launcher's
+own flags afterwards, so a Build no longer loses the fix.
+
 Checked (an ASAN/UBSAN offline harness over 12 sizes from 64x64 to 3840x2160 and 12 selections each, clean; tools build, `XRC_VK_HEADLESS=1`, `XRC_SHOT`, 1080p and 3840x2160): F1 opens it; Up/Down move, Left/Right
 change (STRETCH TO FILL written to the `.cfg` and `XRC_MENU_KEYS`); Esc/F1 close; the page scales at 4K; the game's frame limiter and the HDR pass are unaffected. (`XRC_MENU_STYLE=plain`
 returns the old box, which draws into the swap chain image after the HDR pass, as before -- not into a headless
