@@ -13,6 +13,7 @@ import shlex
 import sys
 
 FIXED_CHECK = "M32(node + 0xb8u) == 9u"
+UPSTREAM_FIXED_CHECK = "M32(gm + 0x984u) == 1u"
 OLD_PREDICATE = (
     "\tint up = gm >= 0x10000u && gm < 0xfff00000u && M32(gm + 0x9d0u) != 0 && "
     "M32(gm + 0x154u) == 0xffff0101u, gone;"
@@ -63,7 +64,7 @@ def main() -> int:
     with open(source, encoding="utf-8", errors="surrogateescape") as handle:
         text = handle.read()
 
-    if FIXED_CHECK in text:
+    if FIXED_CHECK in text or UPSTREAM_FIXED_CHECK in text:
         return 0
 
     if OLD_PREDICATE not in text:
