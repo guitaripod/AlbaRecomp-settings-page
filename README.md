@@ -90,6 +90,10 @@ every compiler call; it rewrites only that file's predicate, does nothing to the
 with a clear line if the bundled source no longer contains either form. The object is compiled with the launcher's
 own flags afterwards, so a Build no longer loses the fix.
 
+The same script keeps a second fix in `runtime/hle_dinput.c`: the pad's LB + RB opened the page the instant both were
+down, so the Mog throw in the field popped it up mid-play. It now opens only once both are held for 600 ms; a quick
+press passes through to the game, and closing with LB + RB stays instant.
+
 Checked (an ASAN/UBSAN offline harness over 12 sizes from 64x64 to 3840x2160 and 12 selections each, clean; tools build, `XRC_VK_HEADLESS=1`, `XRC_SHOT`, 1080p and 3840x2160): F1 opens it; Up/Down move, Left/Right
 change (STRETCH TO FILL written to the `.cfg` and `XRC_MENU_KEYS`); Esc/F1 close; the page scales at 4K; the game's frame limiter and the HDR pass are unaffected. (`XRC_MENU_STYLE=plain`
 returns the old box, which draws into the swap chain image after the HDR pass, as before -- not into a headless
