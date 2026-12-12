@@ -1,0 +1,26 @@
+--- a/runtime/hle_dinput.c
++++ b/runtime/hle_dinput.c
+@@ -908,13 +908,21 @@
+ 	(void)slot; (void)lb; (void)rb;
+ 	return 0;
+ #else
++	enum { PAD_MENU_HOLD_MS = 600 };
+ 	static unsigned char both[NPAD];
++	static long long held_since[NPAD];
++	struct timespec ts;
++	long long now;
+ 	int open;
+ 	if (slot < 0 || slot >= NPAD) slot = 0;
+-	if (!(lb && rb)) { both[slot] = 0; return 0; }
++	if (!(lb && rb)) { both[slot] = 0; held_since[slot] = 0; return 0; }
+ 	if (both[slot]) return 0;
+-	both[slot] = 1;
+ 	open = xrc_menu_is_open();
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++	now = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000 + 1;
++	if (!held_since[slot]) held_since[slot] = now;
++	if (!open && now - held_since[slot] < PAD_MENU_HOLD_MS) return 0;
++	both[slot] = 1;
+ 	xrc_menu_show(!open);
+ 	if (!open) { xrc_menu_nav(-1); xrc_log("xrc: menu: open (LB + RB)\n"); } /* (a controller's: its hints) */
+ 	return 1;
